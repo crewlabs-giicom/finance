@@ -563,11 +563,11 @@ function subtotal(list: PpnRow[], key: 'dpp' | 'ppn') {
                 />
               </th>
               <th>No</th>
-              <th>Tanggal Bank</th><th>No Bank</th><th>Keterangan</th>
+              <th>Tanggal Bank</th><th>No Bank</th><th class="col-sticky-left">Keterangan</th>
               <th>No. NPWP</th><th>Nama Penerbit</th>
               <th>No Faktur Pajak</th><th>Tanggal FP</th>
               <th class="num">DPP</th><th class="num">PPN</th>
-              <th>Masa Kredit</th><th class="col-sticky">Keterangan</th>
+              <th>Masa Kredit</th><th>Keterangan</th>
             </tr>
           </thead>
           <tbody>
@@ -583,7 +583,7 @@ function subtotal(list: PpnRow[], key: 'dpp' | 'ppn') {
                   @change="patchRow(r, { tanggal: ($event.target as HTMLInputElement).value })" />
               </td>
               <td><input class="cell-input" style="min-width:110px;" :value="r.code" :disabled="isLocked(r.tanggal)" @change="patchRow(r, { code: ($event.target as HTMLInputElement).value })" /></td>
-              <td style="min-width:200px;">{{ r.description }}</td>
+              <td class="col-sticky-left" :style="`min-width:200px;${rowColors.colorOf(r.id) ? `background:${rowColors.colorOf(r.id)}` : ''}`">{{ r.description }}</td>
               <td>
                 <input
                   class="cell-input" style="min-width:150px;" :value="npwpOf(r.npwpId)?.noNpwp"
@@ -618,7 +618,7 @@ function subtotal(list: PpnRow[], key: 'dpp' | 'ppn') {
                   </select>
                 </div>
               </td>
-              <td class="col-sticky" :style="rowColors.colorOf(r.id) ? `background:${rowColors.colorOf(r.id)}` : ''">
+              <td>
                 <select :value="ketDisplay(r)" :disabled="isLocked(r.tanggal)" @change="patchRow(r, { ketStatus: ($event.target as HTMLSelectElement).value, ketKategori: '' })">
                   <option value="Uncredited">Uncredited</option>
                   <option v-for="k in pmKategoris" :key="k.id" :value="k.nama">{{ k.nama }}</option>
@@ -626,11 +626,13 @@ function subtotal(list: PpnRow[], key: 'dpp' | 'ppn') {
               </td>
             </tr>
             <tr class="grand-total-row">
-              <td colspan="9" style="text-align:right;">TOTAL</td>
+              <td colspan="4"></td>
+              <td class="col-sticky-left"></td>
+              <td colspan="4" style="text-align:right;">TOTAL</td>
               <td class="num">{{ fmtRp(subtotal(sec.rows, 'dpp')) }}</td>
               <td class="num">{{ fmtRp(subtotal(sec.rows, 'ppn')) }}</td>
               <td></td>
-              <td class="col-sticky"></td>
+              <td></td>
             </tr>
           </tbody>
         </table>
@@ -669,23 +671,24 @@ function subtotal(list: PpnRow[], key: 'dpp' | 'ppn') {
   background: var(--group-thead-bg, var(--accent-light));
 }
 
-.table-wrap table.dense thead th.col-sticky {
+.table-wrap table.dense thead th.col-sticky-left {
   position: sticky;
-  right: 0;
+  left: 0;
   z-index: 2;
 }
-.table-wrap table.dense tbody td.col-sticky {
+.table-wrap table.dense tbody td.col-sticky-left {
   position: sticky;
-  right: 0;
+  left: 0;
   z-index: 1;
   background: var(--card);
-  box-shadow: -2px 0 4px -2px rgba(0, 0, 0, .15);
+  box-shadow: 2px 0 4px -2px rgba(0, 0, 0, .15);
 }
 /* .grand-total-row td punya specificity (0,0,2,0) -- LEBIH RENDAH dari selector
-   td.col-sticky di atas (0,0,3,3), jadi tanpa override khusus ini, td terakhir di
-   baris Total bakal keputihan (var(--card)) bukan ikut warna accent-light baris
-   Total lainnya. Selector ini sengaja dibikin lebih spesifik lagi biar menang. */
-.table-wrap table.dense tbody tr.grand-total-row td.col-sticky {
+   td.col-sticky-left di atas (0,0,3,3), jadi tanpa override khusus ini, td
+   Keterangan di baris Total bakal keputihan (var(--card)) bukan ikut warna
+   accent-light baris Total lainnya. Selector ini sengaja dibikin lebih spesifik
+   lagi biar menang. */
+.table-wrap table.dense tbody tr.grand-total-row td.col-sticky-left {
   background: var(--accent-light);
 }
 </style>
