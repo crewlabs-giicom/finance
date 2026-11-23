@@ -38,6 +38,7 @@ const filterToMonth = ref(defMonth)
 const filterToYear = ref(defYear)
 const filterGroup = ref('')
 const filterMasaKredit = ref('')
+const filterSearch = ref('')
 const status = ref<{ type: 'ok' | 'err'; msg: string } | null>(null)
 const root = ref<HTMLElement | null>(null)
 
@@ -80,6 +81,14 @@ function npwpOf(id: string | null) {
 }
 const npwpOptions = computed(() => npwps.value.map(n => ({ id: n.id, label: n.namaNpwp })))
 
+function matchesSearch(r: PpnRow) {
+  const q = filterSearch.value.trim().toLowerCase()
+  if (!q) return true
+  const npwp = npwpOf(r.npwpId)
+  return [r.code, r.description, r.noInvoice, npwp?.noNpwp, npwp?.namaNpwp]
+    .some(v => (v || '').toLowerCase().includes(q))
+}
+
 /** Dropdown "Keterangan" sempat 2 tingkat (Status "Credited" + Kategori terpisah) sebelum
  *  disederhanain jadi 1 dropdown langsung (Uncredited / nama kategori). Baris lama yang
  *  kesimpen pas masih 2 tingkat (`ketStatus` literal "Credited" + `ketKategori` keisi)
@@ -106,7 +115,7 @@ const visibleSections = computed(() =>
       ...s,
       rows: rows.value
         .filter(r => (r.groupId || '') === (s.id || '') && matchesTag(r) && inPeriod(r.tanggal) &&
-          (!filterMasaKredit.value || r.masaKredit === filterMasaKredit.value))
+          (!filterMasaKredit.value || r.masaKredit === filterMasaKredit.value) && matchesSearch(r))
         .sort((a, b) => (a.tanggal < b.tanggal ? -1 : a.tanggal > b.tanggal ? 1 : 0))
     }))
     .filter(s => s.rows.length)
@@ -177,9 +186,29 @@ const selectedIds = multi.selectedIds
 async function deleteSelected() {
   const ids = [...selectedIds]
   if (!ids.length) return
-  if (!confirm(`Hapus ${ids.length} baris terpilih? Baris ini juga bakal hilang dari List Pajak.`)) return
+
+  // Cek dulu mana yang di periode terkunci SEBELUM eksekusi -- server bakal
+  // nolak hapus baris itu diam-diam (assertEditable di crud.ts), dan kalau cuma
+  // dikasih tau LEWAT status message setelahnya, gampang kelewatan/ketimpa aksi
+  // berikutnya. Akibatnya baris itu jadi "residu" yang masih nyangkut di
+  // database -- upload Excel berikutnya jadi ke-anggap duplikat semua padahal
+  // user ngerasa udah hapus datanya.
+  const selectedRows = rows.value.filter(r => selectedIds.has(r.id))
+  const lockedIds = new Set(selectedRows.filter(r => isLocked(r.tanggal)).map(r => r.id))
+  const toDelete = ids.filter(id => !lockedIds.has(id))
+
+  if (!toDelete.length) {
+    status.value = { type: 'err', msg: `Semua ${ids.length} baris terpilih ada di periode terkunci (sampai ${lockLabel.value}) -- tidak ada yang bisa dihapus.` }
+    return
+  }
+
+  const confirmMsg = lockedIds.size
+    ? `${lockedIds.size} dari ${ids.length} baris terpilih ada di periode terkunci (sampai ${lockLabel.value}) dan TIDAK akan dihapus.\n\nLanjut hapus ${toDelete.length} baris sisanya? (baris ini juga bakal hilang dari List Pajak)`
+    : `Hapus ${ids.length} baris terpilih? Baris ini juga bakal hilang dari List Pajak.`
+  if (!confirm(confirmMsg)) return
+
   let ok = 0, fail = 0
-  for (const id of ids) {
+  for (const id of toDelete) {
     try {
       await api(`/api/ppn/${id}`, { method: 'DELETE' })
       selectedIds.delete(id)
@@ -189,9 +218,10 @@ async function deleteSelected() {
     }
   }
   await loadAll()
+  const lockedNote = lockedIds.size ? ` ${lockedIds.size} baris dilewati karena periode terkunci.` : ''
   status.value = fail
-    ? { type: 'err', msg: `${ok} baris dihapus, ${fail} gagal (kemungkinan periode terkunci).` }
-    : { type: 'ok', msg: `${ok} baris dihapus.` }
+    ? { type: 'err', msg: `${ok} baris dihapus, ${fail} gagal.${lockedNote}` }
+    : { type: 'ok', msg: `${ok} baris dihapus.${lockedNote}` }
 }
 
 /** Duplicate lewat menu klik kanan. Urutan baris baru dihitung di server (ppnUrutanAfter,
@@ -246,9 +276,33 @@ function findKetStatusCol(headerRow: unknown[], descColIdx: number | undefined):
   return last
 }
 
+/** Kolom ini idealnya cuma teks "YYYY-MM", tapi kalau selnya di-format sebagai
+ *  tanggal di Excel (mis. nampilin "Feb-26"), SheetJS (dibaca dengan cellDates:true
+ *  di readFileRows) balikin objek Date beneran -- bukan string. String(date) hasilnya
+ *  kalimat tanggal panjang yang gak pernah cocok regex YYYY-MM, jadi kolom itu
+ *  keanggep kosong terus walau Excel-nya keliatan udah keisi. Date/serial number
+ *  Excel makanya ditangani dulu di sini, sama persis pola parseSheetDate di
+ *  sheetImport.ts tapi dipotong ke level bulan (bukan tanggal penuh). */
 function parseMasaKredit(raw: unknown): string {
+  if (raw instanceof Date && !isNaN(raw.getTime())) {
+    return `${raw.getFullYear()}-${String(raw.getMonth() + 1).padStart(2, '0')}`
+  }
+  if (typeof raw === 'number') {
+    // Serial date Excel: hari sejak 1899-12-30.
+    const d = new Date(Math.round((raw - 25569) * 86400 * 1000))
+    if (isNaN(d.getTime())) return ''
+    const local = new Date(d.getTime() + d.getTimezoneOffset() * 60000)
+    return `${local.getFullYear()}-${String(local.getMonth() + 1).padStart(2, '0')}`
+  }
   const s = String(raw ?? '').trim()
-  return /^\d{4}-(0[1-9]|1[0-2])$/.test(s) ? s : ''
+  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(s)) return s
+  const dmy = s.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})/)
+  if (dmy) {
+    let [, , m, y] = dmy as unknown as [string, string, string, string]
+    if (y.length === 2) y = (parseInt(y, 10) < 70 ? '20' : '19') + y
+    return `${y}-${m.padStart(2, '0')}`
+  }
+  return ''
 }
 
 /** Kunci duplikasi: No Faktur Pajak dipakai duluan kalau diisi (identifier dokumen
@@ -432,12 +486,14 @@ async function applyBulkKet() {
     : { type: 'ok', msg: `${ok} baris Keterangan-nya di-update ke "${bulkKet.value}".` }
 }
 
-// Kolom di tabel (index setelah kolom .no-export dibuang).
-const COL_NO_NPWP = 4
-const COL_NO_FAKTUR_PAJAK = 6
-const COL_DPP = 8
-const COL_PPN = 9
-const COL_MASA_KREDIT = 10
+// Kolom di tabel (index setelah kolom .no-export dibuang; kolom "No" urut gak
+// ada di DOM lagi -- dihapus dari tampilan -- jadi semua index di bawah geser -1
+// dibanding sebelumnya).
+const COL_NO_NPWP = 3
+const COL_NO_FAKTUR_PAJAK = 5
+const COL_DPP = 7
+const COL_PPN = 8
+const COL_MASA_KREDIT = 9
 
 async function onExport() {
   const tables = Array.from(root.value?.querySelectorAll<HTMLTableElement>('table[data-sheet]') || [])
@@ -519,6 +575,8 @@ function subtotal(list: PpnRow[], key: 'dpp' | 'ppn') {
         <option value="">Semua Masa Kredit</option>
         <option v-for="mk in masaKreditOptions" :key="mk" :value="mk">{{ masaKreditLabel(mk) }}</option>
       </select>
+      <span class="gm-label" style="margin-left:10px;">Cari:</span>
+      <input type="text" v-model="filterSearch" placeholder="Cari transaksi, no bank, NPWP..." style="width:200px;" />
     </PeriodRangeFilter>
 
     <div v-if="!visibleSections.length" class="empty-state">
@@ -562,7 +620,6 @@ function subtotal(list: PpnRow[], key: 'dpp' | 'ppn') {
                   title="Pilih semua"
                 />
               </th>
-              <th>No</th>
               <th>Tanggal Bank</th><th>No Bank</th><th class="col-sticky-left">Keterangan</th>
               <th>No. NPWP</th><th>Nama Penerbit</th>
               <th>No Faktur Pajak</th><th>Tanggal FP</th>
@@ -572,18 +629,17 @@ function subtotal(list: PpnRow[], key: 'dpp' | 'ppn') {
           </thead>
           <tbody>
             <tr
-              v-for="(r, i) in sec.rows" :key="r.id"
+              v-for="r in sec.rows" :key="r.id"
               :style="rowColors.colorOf(r.id) ? `background:${rowColors.colorOf(r.id)}` : ''"
               @contextmenu="rowColors.open($event, r.id)"
             >
               <td class="no-export"><input type="checkbox" :checked="selectedIds.has(r.id)" @change="multi.toggle(r.id)" /></td>
-              <td>{{ i + 1 }}</td>
               <td>
                 <input type="date" class="cell-input" :value="r.tanggal" :disabled="isLocked(r.tanggal)"
                   @change="patchRow(r, { tanggal: ($event.target as HTMLInputElement).value })" />
               </td>
               <td><input class="cell-input" style="min-width:110px;" :value="r.code" :disabled="isLocked(r.tanggal)" @change="patchRow(r, { code: ($event.target as HTMLInputElement).value })" /></td>
-              <td class="col-sticky-left" :style="`min-width:200px;${rowColors.colorOf(r.id) ? `background:${rowColors.colorOf(r.id)}` : ''}`">{{ r.description }}</td>
+              <td class="col-sticky-left" :style="`min-width:140px;max-width:140px;${rowColors.colorOf(r.id) ? `background:${rowColors.colorOf(r.id)}` : ''}`">{{ r.description }}</td>
               <td>
                 <input
                   class="cell-input" style="min-width:150px;" :value="npwpOf(r.npwpId)?.noNpwp"
@@ -626,7 +682,7 @@ function subtotal(list: PpnRow[], key: 'dpp' | 'ppn') {
               </td>
             </tr>
             <tr class="grand-total-row">
-              <td colspan="4"></td>
+              <td colspan="3"></td>
               <td class="col-sticky-left"></td>
               <td colspan="4" style="text-align:right;">TOTAL</td>
               <td class="num">{{ fmtRp(subtotal(sec.rows, 'dpp')) }}</td>
@@ -669,6 +725,15 @@ function subtotal(list: PpnRow[], key: 'dpp' | 'ppn') {
 
 .table-wrap table.dense thead th {
   background: var(--group-thead-bg, var(--accent-light));
+}
+
+/* Global main.css nge-set thead th/tbody td white-space:nowrap -- di sini
+   sengaja dibalik ke wrap biar teks panjang (Keterangan, No Bank, dll) gak
+   kepotong/bikin tabel melebar ke samping, ikut turun ke baris baru. */
+.table-wrap table.dense thead th,
+.table-wrap table.dense tbody td {
+  white-space: normal;
+  word-break: break-word;
 }
 
 .table-wrap table.dense thead th.col-sticky-left {
