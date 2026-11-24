@@ -373,3 +373,48 @@ export const cekUmpRows = sqliteTable('cek_ump_rows', {
   tanggalIdx: index('cek_ump_rows_tanggal_idx').on(t.tanggal),
   matchNoIdx: index('cek_ump_rows_match_no_idx').on(t.matchNo)
 }))
+
+// ---------- Multi Currency (kartu stok FIFO buat rekening mata uang asing) ----------
+export const mcAccounts = sqliteTable('mc_accounts', {
+  id: text('id').primaryKey(),
+  groupId: text('group_id').references(() => bankGroups.id),
+  namaRek: text('nama_rek').notNull(),
+  noRek: text('no_rek').default(''),
+  currency: text('currency').notNull(), // 'USD' | 'EUR' | 'SGD' | ...
+  urutan: integer('urutan').notNull().default(0)
+}, (t) => ({
+  groupIdx: index('mc_accounts_group_idx').on(t.groupId)
+}))
+
+export const mcTxns = sqliteTable('mc_txns', {
+  id: text('id').primaryKey(),
+  accountId: text('account_id').notNull().references(() => mcAccounts.id),
+  tanggal: text('tanggal').notNull(),
+  description: text('description').default(''),
+  teller: text('teller').default(''),
+  debet: real('debet').notNull().default(0), // uang keluar, dalam mata uang asing
+  kredit: real('kredit').notNull().default(0), // uang masuk, dalam mata uang asing -> jadi "lot" FIFO
+  saldo: real('saldo').notNull().default(0), // saldo berjalan dari file bank -- informatif aja, gak dihitung ulang
+  kurs: real('kurs'), // kurs konversi ke Rupiah -- cuma relevan/keisi di baris kredit (lot)
+  // Tie-breaker urutan tampilan buat baris tanggal sama (pola sama persis bankTxns.urutan) --
+  // juga nentuin urutan FIFO antar lot kredit di tanggal yang sama waktu alokasi.
+  urutan: real('urutan')
+}, (t) => ({
+  accountTanggalIdx: index('mc_txns_account_tanggal_idx').on(t.accountId, t.tanggal, t.urutan)
+}))
+
+/** Catatan "debit X ambil sejumlah Y dari lot kredit Z" -- sengaja gak ada kolom "sisa lot"
+ *  didenormalisasi di mcTxns, dihitung live dari sini (kredit - SUM(jumlahFx)) di client,
+ *  biar gak ada 2 sumber kebenaran yang bisa drift. */
+export const mcAllocations = sqliteTable('mc_allocations', {
+  id: text('id').primaryKey(),
+  debitTxnId: text('debit_txn_id').notNull().references(() => mcTxns.id),
+  creditTxnId: text('credit_txn_id').notNull().references(() => mcTxns.id),
+  jumlahFx: real('jumlah_fx').notNull(), // berapa dari lot (creditTxnId) ini kepake debit ini
+  // SNAPSHOT kurs lot waktu alokasi dibuat -- kalau kurs lot itu diedit belakangan (sebelum
+  // dipakai alokasi lain), alokasi lama yang udah ada di sini TIDAK ikut berubah.
+  kurs: real('kurs').notNull()
+}, (t) => ({
+  debitIdx: index('mc_allocations_debit_idx').on(t.debitTxnId),
+  creditIdx: index('mc_allocations_credit_idx').on(t.creditTxnId)
+}))

@@ -1,5 +1,5 @@
 import {
-  asetRows, avpRows, cekUmpRows, coaMaster, dnRows, entRows, mpStores,
+  asetRows, avpRows, cekUmpRows, coaMaster, dnRows, entRows, mcAccounts, mcTxns, mpStores,
   npwpMaster, ppnRows, teFinanceRows, teGudangRows
 } from '../database/schema'
 import { defineCrud } from './crud'
@@ -125,6 +125,27 @@ export const crud = {
       tanggal: 'date', transaksi: 'str', code: 'str', description: 'text',
       coaId: 'ref', debet: 'num', kredit: 'num', pt: 'str', store: 'str',
       groupId: 'ref', picId: 'ref', tag: 'str', matchNo: 'numOrNull', keterangan: 'text'
+    }
+  }),
+
+  // ---------- Multi Currency ----------
+  mcAccounts: defineCrud({
+    table: mcAccounts,
+    idPrefix: 'mca',
+    orderField: 'urutan',
+    required: ['namaRek', 'currency'],
+    fields: { groupId: 'ref', namaRek: 'str', noRek: 'str', currency: 'str' }
+  }),
+
+  mcTxns: defineCrud({
+    table: mcTxns,
+    idPrefix: 'mct',
+    dateField: 'tanggal',
+    orderField: 'urutan',
+    required: ['accountId', 'tanggal'],
+    fields: {
+      accountId: 'ref', tanggal: 'date', description: 'text', teller: 'str',
+      debet: 'num', kredit: 'num', saldo: 'num', kurs: 'numOrNull'
     }
   })
 }

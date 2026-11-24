@@ -15,6 +15,7 @@ const navItems = [
   { to: '/cek-ump', icon: '✅', label: 'Cek UMP' },
   { to: '/tagihan-ekspedisi', icon: '🚚', label: 'Tagihan Ekspedisi' },
   { to: '/aset', icon: '🏢', label: 'Aset' },
+  { to: '/multi-currency', icon: '💱', label: 'Multi Currency' },
   { to: '/master-data', icon: '🗂️', label: 'Master Data' }
 ]
 

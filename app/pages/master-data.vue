@@ -21,9 +21,11 @@ type SimpleMaster = { id: string; kind: 'tipe' | 'kategori' | 'div'; value: stri
 type Pic = { id: string; nama: string; urutan: number }
 type UserRow = { id: string; name: string; email: string; role: string; picId: string | null }
 type Store = { id: string; groupId: string | null; nama: string; platform: string | null; saldoAwal: number }
+type McAccount = { id: string; groupId: string | null; namaRek: string; noRek: string | null; currency: string }
 
 const groups = ref<Group[]>([])
 const accounts = ref<Account[]>([])
+const mcAccounts = ref<McAccount[]>([])
 const npwps = ref<Npwp[]>([])
 const coas = ref<Coa[]>([])
 const tags = ref<Tag[]>([])
@@ -37,6 +39,7 @@ const status = ref<{ type: 'ok' | 'err'; msg: string } | null>(null)
 
 const newGroupNama = ref('')
 const newAcc = reactive({ groupId: '', picId: '', bankType: 'BCA', namaRek: '', noRek: '', saldoAwal: '' })
+const newMcAccount = reactive({ groupId: '', namaRek: '', noRek: '', currency: 'USD' })
 const newNpwp = reactive({ noNpwp: '', namaNpwp: '', nik: '', alamat: '' })
 const newCoa = reactive({ noCoa: '', namaCoa: '' })
 const newTag = ref('')
@@ -48,7 +51,7 @@ const lockInput = ref('')
 const npwpFilter = ref('')
 
 async function loadAll() {
-  ;[groups.value, accounts.value, npwps.value, coas.value, tags.value, pmKategoris.value, asetMaster.value, picList.value, userList.value, stores.value] = await Promise.all([
+  ;[groups.value, accounts.value, npwps.value, coas.value, tags.value, pmKategoris.value, asetMaster.value, picList.value, userList.value, stores.value, mcAccounts.value] = await Promise.all([
     api<Group[]>('/api/master/groups'),
     api<Account[]>('/api/master/accounts'),
     api<Npwp[]>('/api/master/npwp'),
@@ -58,7 +61,8 @@ async function loadAll() {
     api<SimpleMaster[]>('/api/master/aset-simple'),
     api<Pic[]>('/api/master/pics'),
     api<UserRow[]>('/api/master/users'),
-    api<Store[]>('/api/mp/stores')
+    api<Store[]>('/api/mp/stores'),
+    api<McAccount[]>('/api/mc/accounts')
   ])
   await Promise.all([loadGroups(true), loadPics(true)])
 }
@@ -149,6 +153,21 @@ const deleteAccount = (id: string) => {
 }
 const patchAccount = (a: Account, patch: Partial<Account>) =>
   run(() => api(`/api/master/accounts/${a.id}`, { method: 'PATCH', body: patch }), 'Rekening diperbarui.')
+
+const addMcAccount = () => {
+  if (!newMcAccount.namaRek.trim() || !newMcAccount.currency.trim()) return
+  return run(async () => {
+    await api('/api/mc/accounts', { method: 'POST', body: { ...newMcAccount, groupId: newMcAccount.groupId || null, currency: newMcAccount.currency.trim().toUpperCase() } })
+    newMcAccount.namaRek = ''
+    newMcAccount.noRek = ''
+  }, 'Rekening Multi Currency ditambahkan.')
+}
+const deleteMcAccount = (id: string) => {
+  if (!confirm('Hapus rekening ini? Gagal kalau masih ada transaksi di menu Multi Currency yang nempel ke rekening ini.')) return
+  return run(() => api(`/api/mc/accounts/${id}`, { method: 'DELETE' }), 'Rekening Multi Currency dihapus.')
+}
+const patchMcAccount = (a: McAccount, patch: Partial<McAccount>) =>
+  run(() => api(`/api/mc/accounts/${a.id}`, { method: 'PATCH', body: patch }), 'Rekening Multi Currency diperbarui.')
 
 const addNpwp = () => {
   if (!newNpwp.noNpwp.trim() || !newNpwp.namaNpwp.trim()) return
@@ -448,6 +467,41 @@ const filteredNpwps = computed(() => {
         keisi "BKCA/2026/08/" (tahun/bulan dari tanggal transaksinya) begitu sisi Debet atau Kredit-nya keisi — cuma buat
         baris yang No Bank-nya masih kosong, gak nimpa yang udah diisi manual. Kosongkan buat matiin.
       </p>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h3>💱 Rekening Multi Currency</h3></div>
+      <div class="toolbar">
+        <select v-model="newMcAccount.groupId">
+          <option value="">Tanpa Grup</option>
+          <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.nama }}</option>
+        </select>
+        <input v-model="newMcAccount.namaRek" placeholder="Nama rekening" style="width:180px;" />
+        <input v-model="newMcAccount.noRek" placeholder="No. rekening" style="width:160px;" />
+        <input v-model="newMcAccount.currency" placeholder="Mata uang (mis. USD)" style="width:140px;text-transform:uppercase;" @keyup.enter="addMcAccount" />
+        <button class="btn" @click="addMcAccount">+ Tambah Rekening</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th></th><th>Grup</th><th>Nama Rekening</th><th>No. Rekening</th><th>Mata Uang</th></tr></thead>
+          <tbody>
+            <tr v-if="!mcAccounts.length"><td colspan="5" class="empty-state">Belum ada rekening.</td></tr>
+            <tr v-for="a in mcAccounts" :key="a.id">
+              <td><span class="row-del" @click="deleteMcAccount(a.id)">✕</span></td>
+              <td>
+                <select :value="a.groupId" style="width:110px;" @change="patchMcAccount(a, { groupId: ($event.target as HTMLSelectElement).value || null })">
+                  <option value="">Tanpa Grup</option>
+                  <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.nama }}</option>
+                </select>
+              </td>
+              <td><input class="cell-input" style="min-width:150px;" :value="a.namaRek" @change="patchMcAccount(a, { namaRek: ($event.target as HTMLInputElement).value })" /></td>
+              <td><input class="cell-input" style="min-width:130px;" :value="a.noRek" @change="patchMcAccount(a, { noRek: ($event.target as HTMLInputElement).value })" /></td>
+              <td><input class="cell-input" style="width:100px;text-transform:uppercase;" :value="a.currency" @change="patchMcAccount(a, { currency: ($event.target as HTMLInputElement).value.trim().toUpperCase() })" /></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="hint">Rekening mata uang asing buat menu Multi Currency — tracking kurs tiap uang masuk (lot) dan alokasi FIFO waktu uang keluar.</p>
     </div>
 
     <div class="panel">
