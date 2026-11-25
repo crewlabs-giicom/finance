@@ -258,7 +258,8 @@ const HEADERS = {
   tanggalFp: ['TANGGAL FP', 'TGL FP'],
   dpp: ['DPP'],
   ppn: ['PPN'],
-  masaKredit: ['MASA KREDIT']
+  masaKreditBulan: ['BULAN', 'MASA KREDIT BULAN'],
+  masaKreditTahun: ['TAHUN', 'MASA KREDIT TAHUN']
 }
 
 /** Cari kolom "Keterangan" status -- kolom TERAKHIR yang teksnya "Keterangan" TAPI
@@ -276,33 +277,17 @@ function findKetStatusCol(headerRow: unknown[], descColIdx: number | undefined):
   return last
 }
 
-/** Kolom ini idealnya cuma teks "YYYY-MM", tapi kalau selnya di-format sebagai
- *  tanggal di Excel (mis. nampilin "Feb-26"), SheetJS (dibaca dengan cellDates:true
- *  di readFileRows) balikin objek Date beneran -- bukan string. String(date) hasilnya
- *  kalimat tanggal panjang yang gak pernah cocok regex YYYY-MM, jadi kolom itu
- *  keanggep kosong terus walau Excel-nya keliatan udah keisi. Date/serial number
- *  Excel makanya ditangani dulu di sini, sama persis pola parseSheetDate di
- *  sheetImport.ts tapi dipotong ke level bulan (bukan tanggal penuh). */
-function parseMasaKredit(raw: unknown): string {
-  if (raw instanceof Date && !isNaN(raw.getTime())) {
-    return `${raw.getFullYear()}-${String(raw.getMonth() + 1).padStart(2, '0')}`
-  }
-  if (typeof raw === 'number') {
-    // Serial date Excel: hari sejak 1899-12-30.
-    const d = new Date(Math.round((raw - 25569) * 86400 * 1000))
-    if (isNaN(d.getTime())) return ''
-    const local = new Date(d.getTime() + d.getTimezoneOffset() * 60000)
-    return `${local.getFullYear()}-${String(local.getMonth() + 1).padStart(2, '0')}`
-  }
-  const s = String(raw ?? '').trim()
-  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(s)) return s
-  const dmy = s.match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})/)
-  if (dmy) {
-    let [, , m, y] = dmy as unknown as [string, string, string, string]
-    if (y.length === 2) y = (parseInt(y, 10) < 70 ? '20' : '19') + y
-    return `${y}-${m.padStart(2, '0')}`
-  }
-  return ''
+/** Bulan & Tahun sekarang 2 kolom Excel TERPISAH (dulu 1 kolom gabungan "Masa
+ *  Kredit" yang gampang ke-salah-format jadi tanggal beneran sama Excel, mis.
+ *  nampilin "Feb-26" -- itu sumber bug lama waktu diexport/diimpor, SheetJS baca
+ *  itu sebagai objek Date, bukan string). Angka bulan/tahun polos gak punya
+ *  separator jadi gak bakal ke-salah-tebak Excel sebagai tanggal lagi. */
+function combineMasaKredit(bulanRaw: unknown, tahunRaw: unknown): string {
+  const bulan = parseSheetNumber(bulanRaw)
+  let tahun = parseSheetNumber(tahunRaw)
+  if (!(bulan >= 1 && bulan <= 12) || !(tahun > 0)) return ''
+  if (tahun < 100) tahun += 2000 // tahun 2-digit (mis. "26") -> 2026
+  return `${tahun}-${String(bulan).padStart(2, '0')}`
 }
 
 /** Kunci duplikasi: No Faktur Pajak dipakai duluan kalau diisi (identifier dokumen
@@ -403,7 +388,7 @@ async function onUpload(evt: Event) {
         tanggalFp: parseSheetDate(at('tanggalFp')),
         dpp,
         ppn,
-        masaKredit: parseMasaKredit(at('masaKredit')),
+        masaKredit: combineMasaKredit(at('masaKreditBulan'), at('masaKreditTahun')),
         ketStatus: ketStatusRaw || 'Uncredited',
         ketKategori: ''
       })
@@ -493,7 +478,8 @@ const COL_NO_NPWP = 3
 const COL_NO_FAKTUR_PAJAK = 5
 const COL_DPP = 7
 const COL_PPN = 8
-const COL_MASA_KREDIT = 9
+const COL_MASA_KREDIT_BULAN = 9
+const COL_MASA_KREDIT_TAHUN = 10
 
 async function onExport() {
   const tables = Array.from(root.value?.querySelectorAll<HTMLTableElement>('table[data-sheet]') || [])
@@ -502,27 +488,27 @@ async function onExport() {
   await exportTablesColored(tables.map((t, ti) => ({
     table: t,
     sheetName: t.dataset.sheet || 'Sheet',
-    // DPP & PPN ditulis sebagai angka biner asli biar gak ada separator ribuan
-    // yang bisa kebaca beda tergantung setting regional Excel.
+    // DPP/PPN/Bulan/Tahun ditulis sebagai angka biner asli dari data (bukan hasil
+    // scrape teks dropdown) biar gak ada separator ribuan yang bisa kebaca beda
+    // tergantung setting regional Excel, dan Bulan/Tahun selalu akurat sesuai
+    // r.masaKredit (bukan DOM) -- kolomnya sengaja dipisah 2 (bukan 1 gabungan
+    // "Okt 2026") biar upload-balik gak ke-salah-tebak Excel sebagai tanggal.
     numericCell: (rowIdx: number, colIdx: number) => {
       const r = sectionsList[ti]?.rows[rowIdx]
       if (!r) return null
       if (colIdx === COL_DPP) return r.dpp
       if (colIdx === COL_PPN) return r.ppn
+      if (colIdx === COL_MASA_KREDIT_BULAN) { const m = (r.masaKredit || '').split('-')[1]; return m ? +m : null }
+      if (colIdx === COL_MASA_KREDIT_TAHUN) { const y = (r.masaKredit || '').split('-')[0]; return y ? +y : null }
       return null
     },
     // No. NPWP & No Faktur Pajak dipaksa jadi teks eksplisit — gampang ke-tebak
     // table_to_sheet sebagai angka/tanggal padahal harus tetap teks apa adanya.
-    // Masa Kredit JUGA wajib textCell: selnya berisi 2 <select> (bulan+tahun) yang
-    // pas di-export ke-replace jadi 2 text node tanpa pemisah (mis. "01"+"26" ->
-    // "0126") -- gabungan mentah itu ke-tebak table_to_sheet sebagai tanggal/angka
-    // dan keluar jadi nilai ngaco (mis. "-23"), bukan dibiarin apa adanya kayak teks.
     textCell: (rowIdx: number, colIdx: number) => {
       const r = sectionsList[ti]?.rows[rowIdx]
       if (!r) return null
       if (colIdx === COL_NO_NPWP) return npwpOf(r.npwpId)?.noNpwp || null
       if (colIdx === COL_NO_FAKTUR_PAJAK) return r.noInvoice || null
-      if (colIdx === COL_MASA_KREDIT) return masaKreditLabel(r.masaKredit) || '-'
       return null
     }
   })), 'List_PM')
@@ -624,7 +610,7 @@ function subtotal(list: PpnRow[], key: 'dpp' | 'ppn') {
               <th>No. NPWP</th><th>Nama Penerbit</th>
               <th>No Faktur Pajak</th><th>Tanggal FP</th>
               <th class="num">DPP</th><th class="num">PPN</th>
-              <th>Masa Kredit</th><th>Keterangan</th>
+              <th>Bulan</th><th>Tahun</th><th>Keterangan</th>
             </tr>
           </thead>
           <tbody>
@@ -664,15 +650,15 @@ function subtotal(list: PpnRow[], key: 'dpp' | 'ppn') {
               <td class="num"><input class="cell-input" :value="fmtNum(r.dpp, true)" :disabled="isLocked(r.tanggal)" @change="onDppChange(r, ($event.target as HTMLInputElement).value)" /></td>
               <td class="num"><input class="cell-input" :value="fmtNum(r.ppn, true)" :disabled="isLocked(r.tanggal)" @change="patchRow(r, { ppn: parseNum(($event.target as HTMLInputElement).value) })" /></td>
               <td>
-                <div style="display:flex;gap:2px;">
-                  <select style="width:52px;" :value="(r.masaKredit || '').split('-')[1] || ''" :disabled="isLocked(r.tanggal)" @change="onMasaKredit(r, 'm', ($event.target as HTMLSelectElement).value)">
-                    <option value="">-</option>
-                    <option v-for="(m, mi) in MONTH_NAMES" :key="m" :value="String(mi + 1).padStart(2, '0')">{{ String(mi + 1).padStart(2, '0') }}</option>
-                  </select>
-                  <select style="width:56px;" :value="(r.masaKredit || '').split('-')[0] || String(today.getFullYear())" :disabled="isLocked(r.tanggal)" @change="onMasaKredit(r, 'y', ($event.target as HTMLSelectElement).value)">
-                    <option v-for="y in kreditYears" :key="y" :value="String(y)">{{ String(y).slice(-2) }}</option>
-                  </select>
-                </div>
+                <select style="width:60px;" :value="(r.masaKredit || '').split('-')[1] || ''" :disabled="isLocked(r.tanggal)" @change="onMasaKredit(r, 'm', ($event.target as HTMLSelectElement).value)">
+                  <option value="">-</option>
+                  <option v-for="(m, mi) in MONTH_NAMES" :key="m" :value="String(mi + 1).padStart(2, '0')">{{ String(mi + 1).padStart(2, '0') }}</option>
+                </select>
+              </td>
+              <td>
+                <select style="width:64px;" :value="(r.masaKredit || '').split('-')[0] || String(today.getFullYear())" :disabled="isLocked(r.tanggal)" @change="onMasaKredit(r, 'y', ($event.target as HTMLSelectElement).value)">
+                  <option v-for="y in kreditYears" :key="y" :value="String(y)">{{ String(y).slice(-2) }}</option>
+                </select>
               </td>
               <td>
                 <select :value="ketDisplay(r)" :disabled="isLocked(r.tanggal)" @change="patchRow(r, { ketStatus: ($event.target as HTMLSelectElement).value, ketKategori: '' })">
@@ -687,6 +673,7 @@ function subtotal(list: PpnRow[], key: 'dpp' | 'ppn') {
               <td colspan="4" style="text-align:right;">TOTAL</td>
               <td class="num">{{ fmtRp(subtotal(sec.rows, 'dpp')) }}</td>
               <td class="num">{{ fmtRp(subtotal(sec.rows, 'ppn')) }}</td>
+              <td></td>
               <td></td>
               <td></td>
             </tr>
