@@ -18,7 +18,8 @@ const { readFileRows } = useXlsx()
 type McAccount = { id: string; groupId: string | null; namaRek: string; noRek: string | null; currency: string }
 type McTxn = {
   id: string; accountId: string; tanggal: string; description: string | null; teller: string | null
-  debet: number; kredit: number; saldo: number; kurs: number | null; urutan: number | null
+  noBank: string | null; debet: number; kredit: number; saldo: number; kurs: number | null
+  urutan: number | null; isOpening: boolean
 }
 type McAllocation = { id: string; debitTxnId: string; creditTxnId: string; jumlahFx: number; kurs: number }
 
@@ -35,29 +36,6 @@ async function loadAccounts() {
   if (!selectedAccountId.value && accounts.value.length) selectedAccountId.value = accounts.value[0]!.id
 }
 await Promise.all([loadGroups(), refreshLock(), loadAccounts()])
-
-// -- tambah rekening langsung di halaman ini -- biar gak perlu bolak-balik ke
-// Master Data cuma buat bikin rekening pertama sebelum bisa upload.
-const newAccount = reactive({ groupId: '', namaRek: '', noRek: '', currency: 'USD' })
-async function addAccount() {
-  if (!newAccount.namaRek.trim() || !newAccount.currency.trim()) {
-    status.value = { type: 'err', msg: 'Nama Rekening dan Mata Uang wajib diisi.' }
-    return
-  }
-  try {
-    const created = await api<McAccount>('/api/mc/accounts', {
-      method: 'POST',
-      body: { ...newAccount, groupId: newAccount.groupId || null, currency: newAccount.currency.trim().toUpperCase() }
-    })
-    accounts.value.push(created)
-    selectedAccountId.value = created.id
-    newAccount.namaRek = ''
-    newAccount.noRek = ''
-    status.value = { type: 'ok', msg: 'Rekening ditambahkan.' }
-  } catch (e: any) {
-    status.value = { type: 'err', msg: e?.data?.statusMessage || 'Gagal tambah rekening.' }
-  }
-}
 
 const visibleAccounts = computed(() =>
   accounts.value.filter(a => !filterGroup.value || (a.groupId || '') === filterGroup.value)
@@ -117,6 +95,38 @@ async function patchKurs(r: McTxn, value: string) {
   }
 }
 
+/** Kurs buat ditampilin di kolom Kurs -- kredit: kurs lot itu sendiri (bisa diedit).
+ *  Debit yang udah teralokasi: kurs rata-rata tertimbang dari lot yang dipakai
+ *  (nilai Rupiah dibagi jumlah debit) -- murni angka tampilan, bukan field
+ *  tersendiri (kurs beneran per lot tetap di mc_allocations.kurs). */
+function effectiveKurs(r: McTxn): number | null {
+  if (r.kredit > 0) return r.kurs
+  if (r.debet > 0) {
+    const rp = rupiahValue(r)
+    return rp === null ? null : rp / r.debet
+  }
+  return null
+}
+
+/** Warna cell No Bank -- pola sama persis Rincian Bank: merah kalau debit (uang
+ *  keluar), hijau kalau kredit (uang masuk). */
+function noBankCellStyle(r: McTxn) {
+  if (r.debet > 0) return 'background:#e39688'
+  if (r.kredit > 0) return 'background:#88e39a'
+  return ''
+}
+
+async function patchNoBank(r: McTxn, value: string) {
+  try {
+    await api(`/api/mc/txns/${r.id}`, { method: 'PATCH', body: { noBank: value } })
+    r.noBank = value
+    status.value = null
+  } catch (e: any) {
+    status.value = { type: 'err', msg: e?.data?.statusMessage || 'Gagal update No Bank.' }
+    await loadTxns()
+  }
+}
+
 // -- alokasi FIFO --
 const expandedDebitId = ref<string | null>(null)
 const allocDraft = reactive<Record<string, string>>({})
@@ -139,7 +149,12 @@ function openAllocate(debitTxn: McTxn) {
   for (const lot of eligibleLots(debitTxn)) {
     if (need <= 0.001) break
     const take = Math.min(remainingOfLot(lot), need)
-    allocDraft[lot.id] = take > 0 ? String(take) : ''
+    // fmtNum (format Indonesia, koma desimal) -- BUKAN String(take) (format JS,
+    // titik desimal) -- soalnya input ini di-parse balik pakai parseNum(), yang
+    // mengasumsikan semua titik adalah pemisah ribuan (konvensi Indonesia). Kalau
+    // dipaksa String(take) kayak sebelumnya, "37693.2" kebaca parseNum jadi
+    // 3.769.320 (titik-nya ketelen jadi pemisah ribuan) -- totalnya meleset jauh.
+    allocDraft[lot.id] = take > 0 ? fmtNum(take) : ''
     need -= take
   }
 }
@@ -294,21 +309,10 @@ async function onUpload(evt: Event) {
           🔒 Periode terkunci sampai <strong>{{ lockLabel }}</strong>.
         </div>
       </div>
-      <div class="upload-box" style="margin-top:6px;">
-        <span class="gm-label">+ Tambah Rekening:</span>
-        <select v-model="newAccount.groupId" style="width:130px;">
-          <option value="">Tanpa Grup</option>
-          <option v-for="s in sections.filter(x => x.id)" :key="s.id!" :value="s.id!">{{ s.nama }}</option>
-        </select>
-        <input v-model="newAccount.namaRek" placeholder="Nama Rekening" style="width:160px;" />
-        <input v-model="newAccount.noRek" placeholder="No. Rekening" style="width:150px;" />
-        <input v-model="newAccount.currency" placeholder="Mata Uang (mis. USD)" style="width:140px;text-transform:uppercase;" @keyup.enter="addAccount" />
-        <button class="btn secondary" @click="addAccount">+ Tambah</button>
-      </div>
     </div>
 
     <div v-if="!accounts.length" class="empty-state">
-      Belum ada rekening Multi Currency. Tambah dulu lewat form "+ Tambah Rekening" di atas (atau menu Master Data, panel "💱 Rekening Multi Currency").
+      Belum ada rekening Multi Currency. Tambah dulu lewat menu Master Data (panel "💱 Rekening Multi Currency").
     </div>
     <div v-else-if="!selectedAccountId" class="empty-state">
       Pilih rekening dulu di atas.
@@ -322,10 +326,10 @@ async function onUpload(evt: Event) {
         <table class="dense">
           <thead>
             <tr>
-              <th>Tanggal</th><th>Uraian</th><th>Teller</th>
+              <th>Tanggal</th><th>Uraian</th>
               <th class="num">Debet</th><th class="num">Kredit</th><th class="num">Saldo</th>
               <th class="num">Kurs</th><th class="num">Nilai Rupiah</th><th class="num">Sisa Lot</th>
-              <th>Aksi</th>
+              <th>No Bank</th><th>Aksi</th>
             </tr>
           </thead>
           <tbody>
@@ -333,7 +337,6 @@ async function onUpload(evt: Event) {
               <tr>
                 <td>{{ r.tanggal }}</td>
                 <td style="min-width:220px;">{{ r.description }}</td>
-                <td>{{ r.teller }}</td>
                 <td class="num">{{ r.debet ? fmtNum(r.debet) : '' }}</td>
                 <td class="num">{{ r.kredit ? fmtNum(r.kredit) : '' }}</td>
                 <td class="num">{{ fmtNum(r.saldo) }}</td>
@@ -341,19 +344,27 @@ async function onUpload(evt: Event) {
                   <input
                     v-if="r.kredit > 0" class="cell-input" style="text-align:right;width:100px;"
                     :value="r.kurs === null ? '' : fmtNum(r.kurs)" placeholder="isi kurs"
-                    :disabled="isLocked(r.tanggal) || usedOfLot(r.id) > 0.001"
-                    :title="usedOfLot(r.id) > 0.001 ? 'Lot ini udah kepake alokasi -- batalkan dulu buat ubah kurs' : ''"
+                    :disabled="isLocked(r.tanggal) || usedOfLot(r.id) > 0.001 || r.isOpening"
+                    :title="r.isOpening ? 'Saldo Awal -- ubah lewat Master Data' : (usedOfLot(r.id) > 0.001 ? 'Lot ini udah kepake alokasi -- batalkan dulu buat ubah kurs' : '')"
                     @change="patchKurs(r, ($event.target as HTMLInputElement).value)"
                   />
+                  <span v-else-if="r.debet > 0">{{ effectiveKurs(r) !== null ? fmtNum(effectiveKurs(r)!) : '' }}</span>
                 </td>
                 <td class="num">
                   <span v-if="rupiahValue(r) !== null">{{ fmtRp(rupiahValue(r)!) }}</span>
                   <span v-else-if="r.debet > 0" style="color:#999;font-style:italic;">Belum dialokasikan</span>
                 </td>
                 <td class="num">{{ r.kredit > 0 ? fmtNum(remainingOfLot(r)) : '' }}</td>
+                <td :style="noBankCellStyle(r)">
+                  <input
+                    class="cell-input" :value="r.noBank" style="width:120px;"
+                    :disabled="isLocked(r.tanggal) || r.isOpening"
+                    @change="patchNoBank(r, ($event.target as HTMLInputElement).value)"
+                  />
+                </td>
                 <td>
                   <template v-if="r.debet > 0">
-                    <button v-if="!allocationsFor(r.id).length" class="btn secondary" style="padding:3px 8px;font-size:11px;" @click="openAllocate(r)">Alokasikan</button>
+                    <button v-if="!allocationsFor(r.id).length" class="btn secondary" style="padding:3px 8px;font-size:11px;" title="Alokasikan" @click="openAllocate(r)">🔗</button>
                     <button v-else class="btn danger" style="padding:3px 8px;font-size:11px;" @click="cancelAllocate(r)">Batalkan</button>
                   </template>
                 </td>

@@ -381,6 +381,15 @@ export const mcAccounts = sqliteTable('mc_accounts', {
   namaRek: text('nama_rek').notNull(),
   noRek: text('no_rek').default(''),
   currency: text('currency').notNull(), // 'USD' | 'EUR' | 'SGD' | ...
+  // Saldo & kurs rekening ini SEBELUM mulai dipakai di sistem (mis. rekening udah
+  // ada isi duluan sebelum upload mutasi pertama). Disimpan di sini sebagai
+  // "sumber kebenaran" buat ditampilkan di Master Data, TAPI juga otomatis
+  // di-sinkronin jadi satu baris mc_txns ber-isOpening=true (lihat
+  // server/api/mc/accounts/[id].patch.ts) -- biar saldo awal ini ikut bisa
+  // dipakai sebagai lot FIFO pertama waktu alokasi debit, tanpa perlu logic
+  // khusus terpisah di eligibleLots()/remainingOfLot().
+  kursAwal: real('kurs_awal'),
+  saldoAwal: real('saldo_awal'),
   urutan: integer('urutan').notNull().default(0)
 }, (t) => ({
   groupIdx: index('mc_accounts_group_idx').on(t.groupId)
@@ -392,13 +401,18 @@ export const mcTxns = sqliteTable('mc_txns', {
   tanggal: text('tanggal').notNull(),
   description: text('description').default(''),
   teller: text('teller').default(''),
+  noBank: text('no_bank').default(''), // referensi manual bebas, pola sama "No Bank" di Rincian Bank
   debet: real('debet').notNull().default(0), // uang keluar, dalam mata uang asing
   kredit: real('kredit').notNull().default(0), // uang masuk, dalam mata uang asing -> jadi "lot" FIFO
   saldo: real('saldo').notNull().default(0), // saldo berjalan dari file bank -- informatif aja, gak dihitung ulang
   kurs: real('kurs'), // kurs konversi ke Rupiah -- cuma relevan/keisi di baris kredit (lot)
   // Tie-breaker urutan tampilan buat baris tanggal sama (pola sama persis bankTxns.urutan) --
   // juga nentuin urutan FIFO antar lot kredit di tanggal yang sama waktu alokasi.
-  urutan: real('urutan')
+  urutan: real('urutan'),
+  // true = baris ini auto-generated dari mcAccounts.saldoAwal/kursAwal (bukan hasil
+  // upload/tambah manual) -- cuma boleh diedit lewat Master Data, gak lewat
+  // PATCH/DELETE biasa (lihat guard di server/api/mc/txns/[id].patch.ts & .delete.ts).
+  isOpening: integer('is_opening', { mode: 'boolean' }).notNull().default(false)
 }, (t) => ({
   accountTanggalIdx: index('mc_txns_account_tanggal_idx').on(t.accountId, t.tanggal, t.urutan)
 }))

@@ -21,7 +21,7 @@ type SimpleMaster = { id: string; kind: 'tipe' | 'kategori' | 'div'; value: stri
 type Pic = { id: string; nama: string; urutan: number }
 type UserRow = { id: string; name: string; email: string; role: string; picId: string | null }
 type Store = { id: string; groupId: string | null; nama: string; platform: string | null; saldoAwal: number }
-type McAccount = { id: string; groupId: string | null; namaRek: string; noRek: string | null; currency: string }
+type McAccount = { id: string; groupId: string | null; namaRek: string; noRek: string | null; currency: string; kursAwal: number | null; saldoAwal: number | null }
 
 const groups = ref<Group[]>([])
 const accounts = ref<Account[]>([])
@@ -39,7 +39,7 @@ const status = ref<{ type: 'ok' | 'err'; msg: string } | null>(null)
 
 const newGroupNama = ref('')
 const newAcc = reactive({ groupId: '', picId: '', bankType: 'BCA', namaRek: '', noRek: '', saldoAwal: '' })
-const newMcAccount = reactive({ groupId: '', namaRek: '', noRek: '', currency: 'USD' })
+const newMcAccount = reactive({ groupId: '', namaRek: '', noRek: '', currency: 'USD', kursAwal: '', saldoAwal: '' })
 const newNpwp = reactive({ noNpwp: '', namaNpwp: '', nik: '', alamat: '' })
 const newCoa = reactive({ noCoa: '', namaCoa: '' })
 const newTag = ref('')
@@ -157,9 +157,20 @@ const patchAccount = (a: Account, patch: Partial<Account>) =>
 const addMcAccount = () => {
   if (!newMcAccount.namaRek.trim() || !newMcAccount.currency.trim()) return
   return run(async () => {
-    await api('/api/mc/accounts', { method: 'POST', body: { ...newMcAccount, groupId: newMcAccount.groupId || null, currency: newMcAccount.currency.trim().toUpperCase() } })
+    await api('/api/mc/accounts', {
+      method: 'POST',
+      body: {
+        ...newMcAccount,
+        groupId: newMcAccount.groupId || null,
+        currency: newMcAccount.currency.trim().toUpperCase(),
+        kursAwal: newMcAccount.kursAwal === '' ? null : parseNum(newMcAccount.kursAwal),
+        saldoAwal: newMcAccount.saldoAwal === '' ? null : parseNum(newMcAccount.saldoAwal)
+      }
+    })
     newMcAccount.namaRek = ''
     newMcAccount.noRek = ''
+    newMcAccount.kursAwal = ''
+    newMcAccount.saldoAwal = ''
   }, 'Rekening Multi Currency ditambahkan.')
 }
 const deleteMcAccount = (id: string) => {
@@ -478,14 +489,16 @@ const filteredNpwps = computed(() => {
         </select>
         <input v-model="newMcAccount.namaRek" placeholder="Nama rekening" style="width:180px;" />
         <input v-model="newMcAccount.noRek" placeholder="No. rekening" style="width:160px;" />
-        <input v-model="newMcAccount.currency" placeholder="Mata uang (mis. USD)" style="width:140px;text-transform:uppercase;" @keyup.enter="addMcAccount" />
+        <input v-model="newMcAccount.currency" placeholder="Mata uang (mis. USD)" style="width:140px;text-transform:uppercase;" />
+        <input v-model="newMcAccount.kursAwal" placeholder="Kurs Awal" style="width:110px;text-align:right;" />
+        <input v-model="newMcAccount.saldoAwal" placeholder="Saldo Awal" style="width:110px;text-align:right;" @keyup.enter="addMcAccount" />
         <button class="btn" @click="addMcAccount">+ Tambah Rekening</button>
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th></th><th>Grup</th><th>Nama Rekening</th><th>No. Rekening</th><th>Mata Uang</th></tr></thead>
+          <thead><tr><th></th><th>Grup</th><th>Nama Rekening</th><th>No. Rekening</th><th>Mata Uang</th><th class="num">Kurs Awal</th><th class="num">Saldo Awal</th></tr></thead>
           <tbody>
-            <tr v-if="!mcAccounts.length"><td colspan="5" class="empty-state">Belum ada rekening.</td></tr>
+            <tr v-if="!mcAccounts.length"><td colspan="7" class="empty-state">Belum ada rekening.</td></tr>
             <tr v-for="a in mcAccounts" :key="a.id">
               <td><span class="row-del" @click="deleteMcAccount(a.id)">✕</span></td>
               <td>
@@ -497,10 +510,26 @@ const filteredNpwps = computed(() => {
               <td><input class="cell-input" style="min-width:150px;" :value="a.namaRek" @change="patchMcAccount(a, { namaRek: ($event.target as HTMLInputElement).value })" /></td>
               <td><input class="cell-input" style="min-width:130px;" :value="a.noRek" @change="patchMcAccount(a, { noRek: ($event.target as HTMLInputElement).value })" /></td>
               <td><input class="cell-input" style="width:100px;text-transform:uppercase;" :value="a.currency" @change="patchMcAccount(a, { currency: ($event.target as HTMLInputElement).value.trim().toUpperCase() })" /></td>
+              <td class="num">
+                <input
+                  class="cell-input" style="text-align:right;width:110px;" placeholder="belum diisi"
+                  :value="a.kursAwal === null ? '' : fmtNum(a.kursAwal)"
+                  @change="patchMcAccount(a, { kursAwal: ($event.target as HTMLInputElement).value.trim() === '' ? null : parseNum(($event.target as HTMLInputElement).value) })"
+                />
+              </td>
+              <td class="num">
+                <input
+                  class="cell-input" style="text-align:right;width:110px;" placeholder="belum diisi"
+                  :value="a.saldoAwal === null ? '' : fmtNum(a.saldoAwal)"
+                  title="Otomatis jadi lot FIFO pertama di menu Multi Currency"
+                  @change="patchMcAccount(a, { saldoAwal: ($event.target as HTMLInputElement).value.trim() === '' ? null : parseNum(($event.target as HTMLInputElement).value) })"
+                />
+              </td>
             </tr>
           </tbody>
         </table>
       </div>
+      <p class="hint">Kurs Awal &amp; Saldo Awal otomatis jadi lot kredit pertama (tanggal paling lama) di menu Multi Currency, biar saldo yang udah ada sebelum mulai upload mutasi tetap bisa dipakai buat alokasi kurs. Diisi ulang gak bisa kalau lot itu udah kepake alokasi -- batalkan dulu alokasinya di menu Multi Currency.</p>
       <p class="hint">Rekening mata uang asing buat menu Multi Currency — tracking kurs tiap uang masuk (lot) dan alokasi FIFO waktu uang keluar.</p>
     </div>
 
