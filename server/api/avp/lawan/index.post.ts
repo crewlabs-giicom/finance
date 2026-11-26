@@ -28,6 +28,9 @@ export default defineEventHandler(async (event) => {
     .where(and(eq(avpLawan.rowId, rowId), eq(avpLawan.partnerId, partnerId))).limit(1)
   if (dupe) return { ok: true, already: true }
 
+  await assertNotLocked(owner.tanggal)
+  await assertNotLocked(partner.tanggal)
+
   // Total lawan yang dipasangkan ke baris ini gak boleh melebihi nilai baris itu sendiri
   // (mis. debet 1 juta cuma bisa dipakai 1 juta buat lawannya, gak bisa lebih).
   const existingPartnerIds = (await db.select({ partnerId: avpLawan.partnerId }).from(avpLawan).where(eq(avpLawan.rowId, rowId)))

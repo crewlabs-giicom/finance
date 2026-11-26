@@ -5,7 +5,7 @@ import { findHeaderRow, parseSheetDate, parseSheetNumber } from '~/utils/sheetIm
 const api = useApi()
 const { load: loadGroups, groups } = useGroups()
 const { pics, load: loadPics, nameOf: picNameOf, myPicId } = usePics()
-const { refresh: refreshLock, label: lockLabel, lockYm } = usePeriodLock()
+const { isLocked, refresh: refreshLock, label: lockLabel, lockYm } = usePeriodLock()
 const { readFileRows, exportTables } = useXlsx()
 
 type CekUmpRow = {
@@ -431,7 +431,7 @@ async function onExport() {
           <tbody>
             <tr v-for="r in visibleRows" :key="r.id">
               <td class="no-export select-cell">
-                <input type="checkbox" :disabled="r.matchNo !== null" :checked="selectedIds.has(r.id)" @change="multi.toggle(r.id)" />
+                <input type="checkbox" :disabled="r.matchNo !== null || isLocked(r.tanggal)" :checked="selectedIds.has(r.id)" @change="multi.toggle(r.id)" />
                 <span v-if="selectedIds.has(r.id)" class="select-order-badge">{{ selectionOrder(r.id) }}</span>
               </td>
               <td>{{ r.tanggal }}</td>
@@ -446,7 +446,7 @@ async function onExport() {
               <td>{{ picNameOf(r.picId) }}</td>
               <td>
                 <input
-                  class="cell-input" :value="r.keterangan" placeholder="Keterangan..."
+                  class="cell-input" :value="r.keterangan" placeholder="Keterangan..." :disabled="isLocked(r.tanggal)"
                   @change="patchRow(r, { keterangan: ($event.target as HTMLInputElement).value })"
                 />
               </td>
@@ -454,7 +454,12 @@ async function onExport() {
                 <span v-if="r.matchNo === null" class="pill">-</span>
                 <span v-else class="pill" style="background:var(--green-bg);color:var(--green);">
                   Match {{ r.matchNo }}
-                  <span class="no-export" style="cursor:pointer;margin-left:4px;" title="Batalkan" @click="unmatchGroup(r.matchNo)">✕</span>
+                  <span
+                    class="no-export" style="cursor:pointer;margin-left:4px;"
+                    :style="isLocked(r.tanggal) ? 'opacity:.3;pointer-events:none;' : ''"
+                    :title="isLocked(r.tanggal) ? 'Periode terkunci' : 'Batalkan'"
+                    @click="unmatchGroup(r.matchNo)"
+                  >✕</span>
                 </span>
               </td>
             </tr>

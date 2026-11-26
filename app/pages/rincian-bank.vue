@@ -4,7 +4,7 @@ import { autoGrow, defaultPeriod, fmtRp, formatDateShort, parseTagList, lightenC
 const api = useApi()
 const { pics, load: loadPics } = usePics()
 const { groups, load: loadGroups } = useGroups()
-const { lockYm, label: lockLabel, refresh: refreshLock } = usePeriodLock()
+const { isLocked, lockYm, label: lockLabel, refresh: refreshLock } = usePeriodLock()
 type Account = { id: string; groupId: string | null; picId: string | null; bankType: string; namaRek: string; noRek: string; saldoAwal: number | null }
 type Txn = {
   id: string; accountId: string; tanggal: string; transaksi: string; cabang: string | null;
@@ -493,26 +493,31 @@ async function onExport() {
               <td>{{ formatDateShort(t.tanggal) }}</td>
               <td style="min-width:220px;white-space:normal;word-break:break-word;">{{ t.transaksi }}</td>
               <td>
-                <input type="text" :value="t.cabang" class="cell-edit" style="width:60px;" @change="patchTxn(t, 'cabang', ($event.target as HTMLInputElement).value)" />
+                <input type="text" :value="t.cabang" class="cell-edit" style="width:60px;" :disabled="isLocked(t.tanggal)" @change="patchTxn(t, 'cabang', ($event.target as HTMLInputElement).value)" />
               </td>
               <td class="num">{{ t.debet ? t.debet.toLocaleString('id-ID') : '' }}</td>
               <td class="num">{{ t.kredit ? t.kredit.toLocaleString('id-ID') : '' }}</td>
               <td class="num">{{ t.saldo.toLocaleString('id-ID') }}</td>
-              <td :style="autoCellStyle(t)"><input type="text" :value="t.noBankManual" class="cell-edit" style="width:150px;" @change="patchTxn(t, 'noBankManual', ($event.target as HTMLInputElement).value)" /></td>
+              <td :style="autoCellStyle(t)"><input type="text" :value="t.noBankManual" class="cell-edit" style="width:150px;" :disabled="isLocked(t.tanggal)" @change="patchTxn(t, 'noBankManual', ($event.target as HTMLInputElement).value)" /></td>
               <td style="min-width:160px;" :style="manualCellStyle(t)">
                 <textarea
                   :ref="(el) => autoGrow(el)" class="wrap-textarea" rows="1"
-                  :value="t.ketTransaksiManual" @input="autoGrow($event.target)"
+                  :value="t.ketTransaksiManual" :disabled="isLocked(t.tanggal)" @input="autoGrow($event.target)"
                   @change="patchTxn(t, 'ketTransaksiManual', ($event.target as HTMLTextAreaElement).value)"
                 ></textarea>
               </td>
               <td style="white-space:normal;">
-                <span class="tag-cell" style="width:90px;white-space:normal;word-break:break-word;" @click="openTagMenu($event, t.id)" title="Klik buat pilih tag (bisa lebih dari satu)">
+                <span
+                  class="tag-cell" style="width:90px;white-space:normal;word-break:break-word;"
+                  :style="isLocked(t.tanggal) ? 'opacity:.5;pointer-events:none;' : ''"
+                  :title="isLocked(t.tanggal) ? 'Periode terkunci' : 'Klik buat pilih tag (bisa lebih dari satu)'"
+                  @click="openTagMenu($event, t.id)"
+                >
                   {{ t.tag ? t.tag.split(',').join(', ') : '-' }}
                 </span>
               </td>
-              <td><input type="text" :value="t.noteManual" class="cell-edit" style="width:140px;" @change="patchTxn(t, 'noteManual', ($event.target as HTMLInputElement).value)" /></td>
-              <td class="no-export"><span class="row-del" @click="deleteTxn(t.id)">✕</span></td>
+              <td><input type="text" :value="t.noteManual" class="cell-edit" style="width:140px;" :disabled="isLocked(t.tanggal)" @change="patchTxn(t, 'noteManual', ($event.target as HTMLInputElement).value)" /></td>
+              <td class="no-export"><span class="row-del" :style="isLocked(t.tanggal) ? 'opacity:.3;pointer-events:none;' : ''" @click="deleteTxn(t.id)">✕</span></td>
             </tr>
           </tbody>
         </table>

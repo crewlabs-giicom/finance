@@ -25,6 +25,7 @@ const props = defineProps<{
 const emit = defineEmits<{ reload: [] }>()
 
 const api = useApi()
+const { isLocked } = usePeriodLock()
 const today = new Date().toISOString().slice(0, 10)
 
 function rowStyle(colors: ReturnType<typeof useRowColors>, id: string) {
@@ -174,22 +175,22 @@ function sumNominal(rows: { nominal: number }[]) {
             <td>
               <textarea
                 :ref="(el) => autoGrow(el)" class="cell-edit wrap-textarea" rows="1"
-                :value="d.nama" @input="autoGrow($event.target)"
+                :value="d.nama" :disabled="isLocked(d.tglMasuk)" @input="autoGrow($event.target)"
                 @change="patchRow('deposito', d, 'nama', ($event.target as HTMLTextAreaElement).value)"
               ></textarea>
             </td>
-            <td class="num"><input type="text" :value="d.nominal.toLocaleString('id-ID')" style="width:110px;text-align:right;" @change="patchRow('deposito', d, 'nominal', parseNum(($event.target as HTMLInputElement).value))" /></td>
-            <td><input type="text" :value="d.rate" class="cell-edit" style="width:60px;" @change="patchRow('deposito', d, 'rate', ($event.target as HTMLInputElement).value)" /></td>
-            <td><input type="date" :value="d.tglMasuk" style="width:120px;" @change="patchRow('deposito', d, 'tglMasuk', ($event.target as HTMLInputElement).value || null)" /></td>
-            <td><input type="date" :value="d.jatuhTempo" style="width:120px;" @change="patchRow('deposito', d, 'jatuhTempo', ($event.target as HTMLInputElement).value || null)" /></td>
+            <td class="num"><input type="text" :value="d.nominal.toLocaleString('id-ID')" style="width:110px;text-align:right;" :disabled="isLocked(d.tglMasuk)" @change="patchRow('deposito', d, 'nominal', parseNum(($event.target as HTMLInputElement).value))" /></td>
+            <td><input type="text" :value="d.rate" class="cell-edit" style="width:60px;" :disabled="isLocked(d.tglMasuk)" @change="patchRow('deposito', d, 'rate', ($event.target as HTMLInputElement).value)" /></td>
+            <td><input type="date" :value="d.tglMasuk" style="width:120px;" :disabled="isLocked(d.tglMasuk)" @change="patchRow('deposito', d, 'tglMasuk', ($event.target as HTMLInputElement).value || null)" /></td>
+            <td><input type="date" :value="d.jatuhTempo" style="width:120px;" :disabled="isLocked(d.tglMasuk)" @change="patchRow('deposito', d, 'jatuhTempo', ($event.target as HTMLInputElement).value || null)" /></td>
             <td>
               <textarea
                 :ref="(el) => autoGrow(el)" class="cell-edit wrap-textarea" rows="1"
-                :value="d.ket" @input="autoGrow($event.target)"
+                :value="d.ket" :disabled="isLocked(d.tglMasuk)" @input="autoGrow($event.target)"
                 @change="patchRow('deposito', d, 'ket', ($event.target as HTMLTextAreaElement).value)"
               ></textarea>
             </td>
-            <td><span class="row-del" @click="deleteRow('deposito', d.id)">✕</span></td>
+            <td><span class="row-del" :style="isLocked(d.tglMasuk) ? 'opacity:.3;pointer-events:none;' : ''" @click="deleteRow('deposito', d.id)">✕</span></td>
           </tr>
           <tr v-if="deposito.length" class="subtotal-row">
             <td>TOTAL</td>
@@ -221,33 +222,33 @@ function sumNominal(rows: { nominal: number }[]) {
             <td>
               <textarea
                 :ref="(el) => autoGrow(el)" class="cell-edit wrap-textarea" rows="1"
-                :value="h.kreditur" @input="autoGrow($event.target)"
+                :value="h.kreditur" :disabled="isLocked(h.tglPinjam)" @input="autoGrow($event.target)"
                 @change="patchRow('hutang', h, 'kreditur', ($event.target as HTMLTextAreaElement).value)"
               ></textarea>
             </td>
             <td>
-              <select :value="h.groupId" @change="patchRow('hutang', h, 'groupId', ($event.target as HTMLSelectElement).value || null)">
+              <select :value="h.groupId" :disabled="isLocked(h.tglPinjam)" @change="patchRow('hutang', h, 'groupId', ($event.target as HTMLSelectElement).value || null)">
                 <option value="">Tanpa Grup</option>
                 <option v-for="gr in groups" :key="gr.id" :value="gr.id">{{ gr.nama }}</option>
               </select>
             </td>
-            <td class="num"><input type="text" :value="h.nominal.toLocaleString('id-ID')" style="width:120px;text-align:right;" @change="patchRow('hutang', h, 'nominal', parseNum(($event.target as HTMLInputElement).value))" /></td>
-            <td><input type="text" :value="h.rate" class="cell-edit" style="width:44px;" @change="patchRow('hutang', h, 'rate', ($event.target as HTMLInputElement).value)" /></td>
-            <td><input type="text" :value="formatDateShort(h.tglPinjam)" placeholder="dd-mm-yyyy" @change="patchDateShort('hutang', h, 'tglPinjam', ($event.target as HTMLInputElement).value)" /></td>
+            <td class="num"><input type="text" :value="h.nominal.toLocaleString('id-ID')" style="width:120px;text-align:right;" :disabled="isLocked(h.tglPinjam)" @change="patchRow('hutang', h, 'nominal', parseNum(($event.target as HTMLInputElement).value))" /></td>
+            <td><input type="text" :value="h.rate" class="cell-edit" style="width:44px;" :disabled="isLocked(h.tglPinjam)" @change="patchRow('hutang', h, 'rate', ($event.target as HTMLInputElement).value)" /></td>
+            <td><input type="text" :value="formatDateShort(h.tglPinjam)" placeholder="dd-mm-yyyy" :disabled="isLocked(h.tglPinjam)" @change="patchDateShort('hutang', h, 'tglPinjam', ($event.target as HTMLInputElement).value)" /></td>
             <td>
               <div style="display:flex;flex-direction:column;gap:2px;">
-                <input type="text" :value="formatDateShort(h.jatuhTempo)" placeholder="dd-mm-yyyy" @change="patchDateShort('hutang', h, 'jatuhTempo', ($event.target as HTMLInputElement).value)" />
+                <input type="text" :value="formatDateShort(h.jatuhTempo)" placeholder="dd-mm-yyyy" :disabled="isLocked(h.tglPinjam)" @change="patchDateShort('hutang', h, 'jatuhTempo', ($event.target as HTMLInputElement).value)" />
                 <span v-if="h.jatuhTempo && h.jatuhTempo < today" class="pill overdue" style="margin-left:0;">Lewat tempo</span>
               </div>
             </td>
             <td>
               <textarea
                 :ref="(el) => autoGrow(el)" class="cell-edit wrap-textarea" rows="1"
-                :value="h.ket" @input="autoGrow($event.target)"
+                :value="h.ket" :disabled="isLocked(h.tglPinjam)" @input="autoGrow($event.target)"
                 @change="patchRow('hutang', h, 'ket', ($event.target as HTMLTextAreaElement).value)"
               ></textarea>
             </td>
-            <td><span class="row-del" @click="deleteRow('hutang', h.id)">✕</span></td>
+            <td><span class="row-del" :style="isLocked(h.tglPinjam) ? 'opacity:.3;pointer-events:none;' : ''" @click="deleteRow('hutang', h.id)">✕</span></td>
           </tr>
           <tr v-if="hutang.length" class="subtotal-row">
             <td colspan="2">TOTAL</td>
@@ -276,38 +277,38 @@ function sumNominal(rows: { nominal: number }[]) {
             @contextmenu="bayarColors.open($event, b.id)"
             title="Klik kanan buat warnain baris"
           >
-            <td class="num"><input type="text" :value="b.nominal.toLocaleString('id-ID')" style="width:120px;text-align:right;" @change="patchRow('bayar', b, 'nominal', parseNum(($event.target as HTMLInputElement).value))" /></td>
-            <td><input type="text" :value="formatDateShort(b.tglBayar)" placeholder="dd-mm-yyyy" @change="patchDateShort('bayar', b, 'tglBayar', ($event.target as HTMLInputElement).value)" /></td>
-            <td><input type="text" :value="formatDateShort(b.tglPesan)" placeholder="dd-mm-yyyy" @change="patchDateShort('bayar', b, 'tglPesan', ($event.target as HTMLInputElement).value)" /></td>
+            <td class="num"><input type="text" :value="b.nominal.toLocaleString('id-ID')" style="width:120px;text-align:right;" :disabled="isLocked(b.tglBayar)" @change="patchRow('bayar', b, 'nominal', parseNum(($event.target as HTMLInputElement).value))" /></td>
+            <td><input type="text" :value="formatDateShort(b.tglBayar)" placeholder="dd-mm-yyyy" :disabled="isLocked(b.tglBayar)" @change="patchDateShort('bayar', b, 'tglBayar', ($event.target as HTMLInputElement).value)" /></td>
+            <td><input type="text" :value="formatDateShort(b.tglPesan)" placeholder="dd-mm-yyyy" :disabled="isLocked(b.tglBayar)" @change="patchDateShort('bayar', b, 'tglPesan', ($event.target as HTMLInputElement).value)" /></td>
             <td>
               <textarea
                 :ref="(el) => autoGrow(el)" class="cell-edit wrap-textarea" rows="1"
-                :value="b.noCtr" @input="autoGrow($event.target)"
+                :value="b.noCtr" :disabled="isLocked(b.tglBayar)" @input="autoGrow($event.target)"
                 @change="patchRow('bayar', b, 'noCtr', ($event.target as HTMLTextAreaElement).value)"
               ></textarea>
             </td>
             <td>
               <textarea
                 :ref="(el) => autoGrow(el)" class="cell-edit wrap-textarea" rows="1"
-                :value="b.payIam" @input="autoGrow($event.target)"
+                :value="b.payIam" :disabled="isLocked(b.tglBayar)" @input="autoGrow($event.target)"
                 @change="patchRow('bayar', b, 'payIam', ($event.target as HTMLTextAreaElement).value)"
               ></textarea>
             </td>
             <td>
               <textarea
                 :ref="(el) => autoGrow(el)" class="cell-edit wrap-textarea" rows="1"
-                :value="b.payEkspds" @input="autoGrow($event.target)"
+                :value="b.payEkspds" :disabled="isLocked(b.tglBayar)" @input="autoGrow($event.target)"
                 @change="patchRow('bayar', b, 'payEkspds', ($event.target as HTMLTextAreaElement).value)"
               ></textarea>
             </td>
             <td>
               <textarea
                 :ref="(el) => autoGrow(el)" class="cell-edit wrap-textarea" rows="1"
-                :value="b.ket" @input="autoGrow($event.target)"
+                :value="b.ket" :disabled="isLocked(b.tglBayar)" @input="autoGrow($event.target)"
                 @change="patchRow('bayar', b, 'ket', ($event.target as HTMLTextAreaElement).value)"
               ></textarea>
             </td>
-            <td><span class="row-del" @click="deleteRow('bayar', b.id)">✕</span></td>
+            <td><span class="row-del" :style="isLocked(b.tglBayar) ? 'opacity:.3;pointer-events:none;' : ''" @click="deleteRow('bayar', b.id)">✕</span></td>
           </tr>
           <tr v-if="bayar.length" class="subtotal-row">
             <td class="num">TOTAL {{ sumNominal(bayar).toLocaleString('id-ID') }}</td>

@@ -77,6 +77,11 @@ a { color: inherit; }
 .btn.secondary { background: var(--accent-light); color: var(--accent); }
 .btn.danger { background: var(--red-bg); color: var(--red); }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
+/* Beberapa tombol upload dibungkus <label> (biar bisa nutupin <input type="file">
+   yang disembunyiin) -- elemen <label> gak punya state :disabled asli, jadi dikasih
+   class .disabled manual lewat :class biar kelihatan SAMA kayak tombol <button>
+   beneran yang lagi disabled, bukan keliatan aktif padahal diklik gak ngapa-ngapain. */
+.btn.disabled { opacity: .5; cursor: not-allowed; pointer-events: none; }
 
 input, select, textarea {
   font-family: inherit; font-size: 13px; padding: 7px 9px;

@@ -99,6 +99,7 @@ export const crud = {
   aset: defineCrud({
     table: asetRows,
     idPrefix: 'ast',
+    dateField: 'tglMulai',
     required: ['nama'],
     fields: {
       tipe: 'str', kategori: 'str', grupId: 'ref', div: 'str', nama: 'str', deposit: 'num',

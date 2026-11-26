@@ -5,6 +5,7 @@ import { findHeaderRow, parseSheetDate, parseSheetNumber } from '~/utils/sheetIm
 const api = useApi()
 const { groups, sections, load: loadGroups, nameOf, myGroupId } = useGroups()
 const { exportTables } = useXlsx()
+const { isLocked, refresh: refreshLock, label: lockLabel, lockYm } = usePeriodLock()
 
 type Aset = {
   id: string; tipe: string | null; kategori: string | null; grupId: string | null; div: string | null
@@ -44,7 +45,7 @@ async function loadAll() {
     api<Account[]>('/api/master/accounts')
   ])
 }
-await Promise.all([loadAll(), loadGroups()])
+await Promise.all([loadAll(), loadGroups(), refreshLock()])
 filterGroup.value = (await myGroupId()) || filterGroup.value
 
 const tipeList = computed(() => master.value.filter(m => m.kind === 'tipe').map(m => m.value))
@@ -292,6 +293,9 @@ async function onExport() {
           <input type="file" accept=".xlsx,.xls" style="display:none;" :disabled="uploading" @change="onUpload" />
         </label>
         <button class="btn danger" @click="clearAll">🗑️ Hapus Semua Data Aset</button>
+        <div v-if="lockYm" class="lock-banner no-export" style="margin:0 0 0 auto;">
+          🔒 Periode terkunci sampai <strong>{{ lockLabel }}</strong>.
+        </div>
       </div>
       <p class="hint">
         Depresiasi: sekali klik, sistem menambah 1× penyusutan bulan itu ke semua aset yang belum didepresiasi untuk periode tersebut
@@ -351,43 +355,43 @@ async function onExport() {
           </thead>
           <tbody>
             <tr v-for="(r, i) in visibleRows" :key="r.id">
-              <td class="no-export"><span class="row-del" @click="deleteRow(r)">✕</span></td>
+              <td class="no-export"><span class="row-del" :style="isLocked(r.tglMulai) ? 'opacity:.3;pointer-events:none;' : ''" @click="deleteRow(r)">✕</span></td>
               <td>{{ i + 1 }}</td>
               <td>
-                <select :value="r.tipe" @change="patchRow(r, { tipe: ($event.target as HTMLSelectElement).value })">
+                <select :value="r.tipe" :disabled="isLocked(r.tglMulai)" @change="patchRow(r, { tipe: ($event.target as HTMLSelectElement).value })">
                   <option value="">-</option><option v-for="t in tipeList" :key="t" :value="t">{{ t }}</option>
                 </select>
               </td>
               <td>
-                <select :value="r.kategori" @change="patchRow(r, { kategori: ($event.target as HTMLSelectElement).value })">
+                <select :value="r.kategori" :disabled="isLocked(r.tglMulai)" @change="patchRow(r, { kategori: ($event.target as HTMLSelectElement).value })">
                   <option value="">-</option><option v-for="k in kategoriList" :key="k" :value="k">{{ k }}</option>
                 </select>
               </td>
               <td>
-                <select :value="r.grupId || ''" @change="patchRow(r, { grupId: ($event.target as HTMLSelectElement).value || null })">
+                <select :value="r.grupId || ''" :disabled="isLocked(r.tglMulai)" @change="patchRow(r, { grupId: ($event.target as HTMLSelectElement).value || null })">
                   <option value="">Tanpa Grup</option><option v-for="g in groups" :key="g.id" :value="g.id">{{ g.nama }}</option>
                 </select>
               </td>
               <td>
-                <select :value="r.div" @change="patchRow(r, { div: ($event.target as HTMLSelectElement).value })">
+                <select :value="r.div" :disabled="isLocked(r.tglMulai)" @change="patchRow(r, { div: ($event.target as HTMLSelectElement).value })">
                   <option value="">-</option><option v-for="d in divList" :key="d" :value="d">{{ d }}</option>
                 </select>
               </td>
-              <td><input class="cell-input" style="min-width:150px;" :value="r.nama" @change="patchRow(r, { nama: ($event.target as HTMLInputElement).value })" /></td>
-              <td class="num"><input class="cell-input" :value="fmtNum(r.deposit, true)" @change="patchRow(r, { deposit: parseNum(($event.target as HTMLInputElement).value) })" /></td>
+              <td><input class="cell-input" style="min-width:150px;" :value="r.nama" :disabled="isLocked(r.tglMulai)" @change="patchRow(r, { nama: ($event.target as HTMLInputElement).value })" /></td>
+              <td class="num"><input class="cell-input" :value="fmtNum(r.deposit, true)" :disabled="isLocked(r.tglMulai)" @change="patchRow(r, { deposit: parseNum(($event.target as HTMLInputElement).value) })" /></td>
               <td>
-                <select :value="r.bankAccountId || ''" @change="patchRow(r, { bankAccountId: ($event.target as HTMLSelectElement).value || null })">
+                <select :value="r.bankAccountId || ''" :disabled="isLocked(r.tglMulai)" @change="patchRow(r, { bankAccountId: ($event.target as HTMLSelectElement).value || null })">
                   <option value="">-</option>
                   <option v-for="a in accounts" :key="a.id" :value="a.id">{{ a.bankType }} · {{ a.namaRek }}</option>
                 </select>
               </td>
-              <td><input type="date" class="cell-input" :value="r.tglMulai" @change="patchRow(r, { tglMulai: ($event.target as HTMLInputElement).value })" /></td>
+              <td><input type="date" class="cell-input" :value="r.tglMulai" :disabled="isLocked(r.tglMulai)" @change="patchRow(r, { tglMulai: ($event.target as HTMLInputElement).value })" /></td>
               <td style="color:var(--muted);">{{ tglSelesai(r) ? formatDateShort(tglSelesai(r)) : '-' }}</td>
-              <td><input class="cell-input" :value="r.noAset" @change="patchRow(r, { noAset: ($event.target as HTMLInputElement).value })" /></td>
-              <td><input class="cell-input" :value="r.keterangan" @change="patchRow(r, { keterangan: ($event.target as HTMLInputElement).value })" /></td>
-              <td class="num"><input class="cell-input" :value="r.umurEkonomis || 0" @change="patchRow(r, { umurEkonomis: parseNum(($event.target as HTMLInputElement).value) })" /></td>
+              <td><input class="cell-input" :value="r.noAset" :disabled="isLocked(r.tglMulai)" @change="patchRow(r, { noAset: ($event.target as HTMLInputElement).value })" /></td>
+              <td><input class="cell-input" :value="r.keterangan" :disabled="isLocked(r.tglMulai)" @change="patchRow(r, { keterangan: ($event.target as HTMLInputElement).value })" /></td>
+              <td class="num"><input class="cell-input" :value="r.umurEkonomis || 0" :disabled="isLocked(r.tglMulai)" @change="patchRow(r, { umurEkonomis: parseNum(($event.target as HTMLInputElement).value) })" /></td>
               <td class="num" style="color:var(--muted);">{{ sisaManfaat(r) ?? '-' }}</td>
-              <td class="num"><input class="cell-input" :value="fmtNum(r.hargaPerolehan, true)" @change="patchRow(r, { hargaPerolehan: parseNum(($event.target as HTMLInputElement).value) })" /></td>
+              <td class="num"><input class="cell-input" :value="fmtNum(r.hargaPerolehan, true)" :disabled="isLocked(r.tglMulai)" @change="patchRow(r, { hargaPerolehan: parseNum(($event.target as HTMLInputElement).value) })" /></td>
               <td class="num" style="color:var(--muted);">{{ nilaiSisa(r) !== null ? fmtRp(nilaiSisa(r)) : '-' }}</td>
               <td class="num" style="color:var(--muted);">{{ nilaiDepresiasi(r) !== null ? fmtRp(nilaiDepresiasi(r)) : '-' }}</td>
               <td style="color:var(--muted);font-size:11.5px;">{{ remark(r) }}</td>

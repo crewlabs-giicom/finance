@@ -36,6 +36,29 @@ async function loadAccounts() {
 }
 await Promise.all([loadGroups(), refreshLock(), loadAccounts()])
 
+// -- tambah rekening langsung di halaman ini -- biar gak perlu bolak-balik ke
+// Master Data cuma buat bikin rekening pertama sebelum bisa upload.
+const newAccount = reactive({ groupId: '', namaRek: '', noRek: '', currency: 'USD' })
+async function addAccount() {
+  if (!newAccount.namaRek.trim() || !newAccount.currency.trim()) {
+    status.value = { type: 'err', msg: 'Nama Rekening dan Mata Uang wajib diisi.' }
+    return
+  }
+  try {
+    const created = await api<McAccount>('/api/mc/accounts', {
+      method: 'POST',
+      body: { ...newAccount, groupId: newAccount.groupId || null, currency: newAccount.currency.trim().toUpperCase() }
+    })
+    accounts.value.push(created)
+    selectedAccountId.value = created.id
+    newAccount.namaRek = ''
+    newAccount.noRek = ''
+    status.value = { type: 'ok', msg: 'Rekening ditambahkan.' }
+  } catch (e: any) {
+    status.value = { type: 'err', msg: e?.data?.statusMessage || 'Gagal tambah rekening.' }
+  }
+}
+
 const visibleAccounts = computed(() =>
   accounts.value.filter(a => !filterGroup.value || (a.groupId || '') === filterGroup.value)
 )
@@ -271,10 +294,21 @@ async function onUpload(evt: Event) {
           🔒 Periode terkunci sampai <strong>{{ lockLabel }}</strong>.
         </div>
       </div>
+      <div class="upload-box" style="margin-top:6px;">
+        <span class="gm-label">+ Tambah Rekening:</span>
+        <select v-model="newAccount.groupId" style="width:130px;">
+          <option value="">Tanpa Grup</option>
+          <option v-for="s in sections.filter(x => x.id)" :key="s.id!" :value="s.id!">{{ s.nama }}</option>
+        </select>
+        <input v-model="newAccount.namaRek" placeholder="Nama Rekening" style="width:160px;" />
+        <input v-model="newAccount.noRek" placeholder="No. Rekening" style="width:150px;" />
+        <input v-model="newAccount.currency" placeholder="Mata Uang (mis. USD)" style="width:140px;text-transform:uppercase;" @keyup.enter="addAccount" />
+        <button class="btn secondary" @click="addAccount">+ Tambah</button>
+      </div>
     </div>
 
     <div v-if="!accounts.length" class="empty-state">
-      Belum ada rekening Multi Currency. Tambah dulu lewat menu Master Data (panel "💱 Rekening Multi Currency").
+      Belum ada rekening Multi Currency. Tambah dulu lewat form "+ Tambah Rekening" di atas (atau menu Master Data, panel "💱 Rekening Multi Currency").
     </div>
     <div v-else-if="!selectedAccountId" class="empty-state">
       Pilih rekening dulu di atas.
