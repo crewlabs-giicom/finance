@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { MONTH_NAMES, defaultPeriod, fmtNum, fmtRp, lightenColor, parseNum, parseTagList } from '~/utils/format'
+import { MONTH_NAMES, autoGrow, defaultPeriod, fmtNum, fmtRp, lightenColor, parseNum, parseTagList } from '~/utils/format'
 import { findHeaderRow, parseSheetDate, parseSheetNumber } from '~/utils/sheetImport'
 
 /**
@@ -290,14 +290,14 @@ function combineMasaKredit(bulanRaw: unknown, tahunRaw: unknown): string {
   return `${tahun}-${String(bulan).padStart(2, '0')}`
 }
 
-/** Kunci duplikasi: No Faktur Pajak dipakai duluan kalau diisi (identifier dokumen
- *  resmi, lebih andal dibanding DPP/PPN yang bisa kebetulan sama di baris beda).
- *  Kosong -> fallback ke tanggal+NoBank+Keterangan+DPP+PPN+No.NPWP. Pakai NOMOR NPWP
- *  MENTAH (bukan npwpId hasil resolve) biar dupKey bisa dihitung SEBELUM resolve ke
- *  Master Data -- baris yang ke-skip duplikat gak bikin NPWP master baru sia-sia. */
+/** Kunci duplikasi: tanggal+NoBank+Keterangan+DPP+PPN+No.NPWP. SENGAJA gak
+ *  dibikin dari No Faktur Pajak -- 1 Faktur Pajak sah punya beberapa baris
+ *  transaksi/termin (nomornya boleh sama persis), jadi kalau cuma nomor faktur
+ *  yang disamain bakal nendang baris yang beneran beda cuma gara-gara faktur-nya
+ *  sama. Pakai NOMOR NPWP MENTAH (bukan npwpId hasil resolve) biar dupKey bisa
+ *  dihitung SEBELUM resolve ke Master Data -- baris yang ke-skip duplikat gak
+ *  bikin NPWP master baru sia-sia. */
 function dupKey(o: { tanggal: string; code: string; description: string; dpp: number; ppn: number; noInvoice: string; noNpwp: string }): string {
-  const inv = o.noInvoice.trim().toLowerCase()
-  if (inv) return `inv:${inv}`
   return ['row', o.tanggal, o.code.trim().toLowerCase(), o.description.trim().toLowerCase(), o.dpp || 0, o.ppn || 0, o.noNpwp.trim().toLowerCase()].join('|')
 }
 
@@ -625,7 +625,13 @@ function subtotal(list: PpnRow[], key: 'dpp' | 'ppn') {
                   @change="patchRow(r, { tanggal: ($event.target as HTMLInputElement).value })" />
               </td>
               <td><input class="cell-input" style="min-width:110px;" :value="r.code" :disabled="isLocked(r.tanggal)" @change="patchRow(r, { code: ($event.target as HTMLInputElement).value })" /></td>
-              <td class="col-sticky-left" :style="`min-width:140px;max-width:140px;${rowColors.colorOf(r.id) ? `background:${rowColors.colorOf(r.id)}` : ''}`">{{ r.description }}</td>
+              <td class="col-sticky-left" :style="`min-width:140px;max-width:140px;${rowColors.colorOf(r.id) ? `background:${rowColors.colorOf(r.id)}` : ''}`">
+                <textarea
+                  :ref="(el) => autoGrow(el)" class="wrap-textarea" rows="1"
+                  :value="r.description" :disabled="isLocked(r.tanggal)" @input="autoGrow($event.target)"
+                  @change="patchRow(r, { description: ($event.target as HTMLTextAreaElement).value })"
+                ></textarea>
+              </td>
               <td>
                 <input
                   class="cell-input" style="min-width:150px;" :value="npwpOf(r.npwpId)?.noNpwp"
