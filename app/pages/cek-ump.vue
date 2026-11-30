@@ -6,7 +6,7 @@ const api = useApi()
 const { load: loadGroups, groups } = useGroups()
 const { pics, load: loadPics, nameOf: picNameOf, myPicId } = usePics()
 const { isLocked, refresh: refreshLock, label: lockLabel, lockYm } = usePeriodLock()
-const { readFileRows, exportTables } = useXlsx()
+const { readFileRows, exportTablesColored } = useXlsx()
 
 type CekUmpRow = {
   id: string; tanggal: string; transaksi: string | null; code: string | null
@@ -337,11 +337,30 @@ async function onUpload(evt: Event) {
   }
 }
 
+// Kolom di tabel (index setelah kolom .no-export dibuang).
+const COL_DEBET = 5
+const COL_KREDIT = 6
+
 const root = ref<HTMLElement | null>(null)
 async function onExport() {
   const table = root.value?.querySelector<HTMLTableElement>('table[data-sheet]')
   if (!table) { status.value = { type: 'err', msg: 'Belum ada tabel untuk diexport.' }; return }
-  await exportTables([{ table, sheetName: 'Cek UMP' }], 'Cek_UMP')
+  // Debet/Kredit WAJIB numericCell -- ditulis sebagai angka biner asli dari data
+  // (bukan di-scrape dari teks "325.000" di DOM). table_to_sheet nebak tipe sel
+  // dari teksnya sendiri, dan "325.000"/"213.400" (format Indonesia, titik =
+  // ribuan) ke-tebak sebagai angka desimal gaya US (titik = koma), keluar jadi
+  // 325/213.4 -- meleset dibagi 1000. Pola sama kayak fix DPP/PPN List Pajak/List PM.
+  await exportTablesColored([{
+    table,
+    sheetName: 'Cek UMP',
+    numericCell: (rowIdx: number, colIdx: number) => {
+      const r = visibleRows.value[rowIdx]
+      if (!r) return null
+      if (colIdx === COL_DEBET) return r.debet || 0
+      if (colIdx === COL_KREDIT) return r.kredit || 0
+      return null
+    }
+  }], 'Cek_UMP')
 }
 </script>
 

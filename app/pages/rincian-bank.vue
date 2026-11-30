@@ -194,6 +194,15 @@ async function deleteTxn(id: string) {
   }
 }
 
+/** Total Debet/Kredit SELURUH transaksi di periode+filter yang lagi aktif (bukan
+ *  cuma 1 halaman) -- selalu nongol, beda dari selectedSummary di bawah yang cuma
+ *  nongol pas ada baris dicentang. */
+const totalSummary = computed(() => {
+  let debet = 0, kredit = 0
+  for (const t of allTxnsForSelected.value) { debet += t.debet || 0; kredit += t.kredit || 0 }
+  return { debet, kredit }
+})
+
 const multi = useMultiSelect()
 const selectedIds = multi.selectedIds
 /** Sum Debet/Kredit baris yang lagi dicentang — discan dari allTxnsForSelected (bukan
@@ -453,6 +462,10 @@ async function onExport() {
       <div class="panel-head">
         <h3><span class="pill">{{ selectedAccount.bankType }}</span> {{ selectedAccount.namaRek }} <span style="color:var(--muted);font-weight:400;">({{ selectedAccount.noRek }})</span></h3>
         <div style="display:flex;align-items:center;gap:8px;">
+          <span class="status-box no-export" style="margin:0;padding:6px 10px;display:flex;gap:14px;background:var(--accent-light);color:var(--accent);">
+            <span>Total Debet: <b>{{ fmtRp(totalSummary.debet) }}</b></span>
+            <span>Total Kredit: <b>{{ fmtRp(totalSummary.kredit) }}</b></span>
+          </span>
           <span v-if="selectedSummary" class="status-box status-ok no-export" style="margin:0;padding:6px 10px;display:flex;gap:14px;">
             <span>Debet: <b>{{ fmtRp(selectedSummary.debet) }}</b></span>
             <span>Kredit: <b>{{ fmtRp(selectedSummary.kredit) }}</b></span>

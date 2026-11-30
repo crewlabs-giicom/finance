@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { fmtNum, fmtRp, parseNum } from '~/utils/format'
+import { fmtNum, parseNum } from '~/utils/format'
 import { findHeaderRow, parseSheetDate, parseSheetNumber } from '~/utils/sheetImport'
 
 /**
@@ -95,16 +95,36 @@ async function patchKurs(r: McTxn, value: string) {
   }
 }
 
-/** Kurs buat ditampilin di kolom Kurs -- kredit: kurs lot itu sendiri (bisa diedit).
- *  Debit yang udah teralokasi: kurs rata-rata tertimbang dari lot yang dipakai
- *  (nilai Rupiah dibagi jumlah debit) -- murni angka tampilan, bukan field
- *  tersendiri (kurs beneran per lot tetap di mc_allocations.kurs). */
-function effectiveKurs(r: McTxn): number | null {
-  if (r.kredit > 0) return r.kurs
+/** Rupiah 2 angka di belakang koma (fmtRp biasa bulatin ke Rupiah penuh) --
+ *  dipakai khusus buat Nilai Rupiah & Saldo Rupiah di modul ini biar kurs yang
+ *  gak bulat (mis. 17.893,76) gak kehilangan presisi di nilai konversinya. */
+function fmtRp2(n: number | null | undefined): string {
+  if (n === null || n === undefined || isNaN(n)) return ''
+  return 'Rp ' + n.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+/** Daftar kurs UNIK yang kepake buat 1 debit -- bisa lebih dari 1 kalau alokasinya
+ *  kepecah ke beberapa lot beda kurs (ditampilin satu-satu, bukan dirata-ratain,
+ *  biar kelihatan jelas dari lot mana aja debit ini "narik"). Urut sesuai urutan
+ *  baris alokasi di database (openAllocate ngisi FIFO dari lot paling lama duluan,
+ *  jadi urutannya udah natural). Kredit: cuma 1 angka (kurs lot itu sendiri). */
+function kursList(r: McTxn): number[] {
+  if (r.kredit > 0) return r.kurs !== null ? [r.kurs] : []
   if (r.debet > 0) {
-    const rp = rupiahValue(r)
-    return rp === null ? null : rp / r.debet
+    const seen = new Set<number>()
+    const list: number[] = []
+    for (const a of allocationsFor(r.id)) {
+      if (!seen.has(a.kurs)) { seen.add(a.kurs); list.push(a.kurs) }
+    }
+    return list
   }
+  return []
+}
+
+/** Nilai Rupiah dari SISA (belum terpakai) 1 lot kredit -- ditaro di kolom "Saldo
+ *  Rupiah" sebelah "Sisa Lot". Null buat baris debit (gak punya konsep "sisa"). */
+function remainingRupiah(r: McTxn): number | null {
+  if (r.kredit > 0 && r.kurs != null) return remainingOfLot(r) * r.kurs
   return null
 }
 
@@ -326,9 +346,9 @@ async function onUpload(evt: Event) {
         <table class="dense">
           <thead>
             <tr>
-              <th>Tanggal</th><th>Uraian</th>
+              <th>Tanggal</th><th class="col-uraian">Uraian</th>
               <th class="num">Debet</th><th class="num">Kredit</th><th class="num">Saldo</th>
-              <th class="num">Kurs</th><th class="num">Nilai Rupiah</th><th class="num">Sisa Lot</th>
+              <th class="num">Kurs</th><th class="num">Nilai Rupiah</th><th class="num">Sisa Lot</th><th class="num">Saldo Rupiah</th>
               <th>No Bank</th><th>Aksi</th>
             </tr>
           </thead>
@@ -336,7 +356,7 @@ async function onUpload(evt: Event) {
             <template v-for="r in sortedTxns" :key="r.id">
               <tr>
                 <td>{{ r.tanggal }}</td>
-                <td style="min-width:220px;">{{ r.description }}</td>
+                <td class="col-uraian">{{ r.description }}</td>
                 <td class="num">{{ r.debet ? fmtNum(r.debet) : '' }}</td>
                 <td class="num">{{ r.kredit ? fmtNum(r.kredit) : '' }}</td>
                 <td class="num">{{ fmtNum(r.saldo) }}</td>
@@ -348,13 +368,17 @@ async function onUpload(evt: Event) {
                     :title="r.isOpening ? 'Saldo Awal -- ubah lewat Master Data' : (usedOfLot(r.id) > 0.001 ? 'Lot ini udah kepake alokasi -- batalkan dulu buat ubah kurs' : '')"
                     @change="patchKurs(r, ($event.target as HTMLInputElement).value)"
                   />
-                  <span v-else-if="r.debet > 0">{{ effectiveKurs(r) !== null ? fmtNum(effectiveKurs(r)!) : '' }}</span>
+                  <span v-else-if="r.debet > 0 && kursList(r).length > 1">
+                    <span v-for="(k, ki) in kursList(r)" :key="ki" style="display:block;font-size:10px;line-height:1.3;color:var(--muted);">{{ fmtNum(k) }}</span>
+                  </span>
+                  <span v-else-if="r.debet > 0 && kursList(r).length === 1">{{ fmtNum(kursList(r)[0]) }}</span>
                 </td>
                 <td class="num">
-                  <span v-if="rupiahValue(r) !== null">{{ fmtRp(rupiahValue(r)!) }}</span>
+                  <span v-if="rupiahValue(r) !== null">{{ fmtRp2(rupiahValue(r)) }}</span>
                   <span v-else-if="r.debet > 0" style="color:#999;font-style:italic;">Belum dialokasikan</span>
                 </td>
                 <td class="num">{{ r.kredit > 0 ? fmtNum(remainingOfLot(r)) : '' }}</td>
+                <td class="num">{{ r.kredit > 0 ? fmtRp2(remainingRupiah(r)) : '' }}</td>
                 <td :style="noBankCellStyle(r)">
                   <input
                     class="cell-input" :value="r.noBank" style="width:120px;"
@@ -370,7 +394,7 @@ async function onUpload(evt: Event) {
                 </td>
               </tr>
               <tr v-if="expandedDebitId === r.id" class="alloc-panel-row">
-                <td colspan="10">
+                <td colspan="11">
                   <div class="alloc-panel">
                     <strong>Pilih lot kredit buat debit {{ fmtNum(r.debet) }} (tanggal {{ r.tanggal }}):</strong>
                     <table class="dense alloc-lot-table">
@@ -407,6 +431,14 @@ async function onUpload(evt: Event) {
 .table-wrap {
   max-height: 600px;
   overflow-y: auto;
+}
+/* Uraian transaksi bank sering panjang banget kalau dibiarin 1 baris (nowrap
+   bawaan main.css) -- dibatasin lebar-nya & dibolehin wrap biar ngirit ruang
+   horizontal buat kolom Kurs/Nilai Rupiah/Saldo Rupiah yang baru. */
+.col-uraian {
+  max-width: 200px;
+  white-space: normal;
+  word-break: break-word;
 }
 .alloc-panel-row td {
   background: #f7f8fc;
