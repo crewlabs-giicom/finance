@@ -109,6 +109,33 @@ function patchDateShort(kind: 'hutang' | 'bayar', row: any, field: string, rawTe
 function sumNominal(rows: { nominal: number }[]) {
   return rows.reduce((s, r) => s + (r.nominal || 0), 0)
 }
+
+// -- Bayar: sort by Tgl Bayar / Tgl Berangkat -- per kartu grup sendiri-sendiri
+// (gak ngaruh ke kartu grup lain), null/kosong selalu ditaro paling akhir biar
+// gak nyampur di atas data yang beneran ada tanggalnya.
+type BayarSortKey = 'tglBayar' | 'tglPesan'
+const bayarSortKey = ref<BayarSortKey | null>(null)
+const bayarSortDir = ref<'asc' | 'desc'>('asc')
+function toggleBayarSort(key: BayarSortKey) {
+  if (bayarSortKey.value === key) bayarSortDir.value = bayarSortDir.value === 'asc' ? 'desc' : 'asc'
+  else { bayarSortKey.value = key; bayarSortDir.value = 'asc' }
+}
+function bayarSortIcon(key: BayarSortKey) {
+  if (bayarSortKey.value !== key) return '⇅'
+  return bayarSortDir.value === 'asc' ? '▲' : '▼'
+}
+const sortedBayar = computed(() => {
+  if (!bayarSortKey.value) return props.bayar
+  const key = bayarSortKey.value
+  const dir = bayarSortDir.value === 'asc' ? 1 : -1
+  return [...props.bayar].sort((a, b) => {
+    const av = a[key] || '', bv = b[key] || ''
+    if (!av && !bv) return 0
+    if (!av) return 1 // kosong selalu paling akhir
+    if (!bv) return -1
+    return av < bv ? -dir : av > bv ? dir : 0
+  })
+})
 </script>
 
 <template>
@@ -269,10 +296,17 @@ function sumNominal(rows: { nominal: number }[]) {
         <colgroup>
           <col style="width:70px"><col style="width:50px"><col style="width:50px"><col style="width:50px"><col style="width:42px"><col style="width:42px"><col style="width:75px"><col style="width:20px">
         </colgroup>
-        <thead><tr><th class="num">Nominal</th><th>Tgl Bayar</th><th>Tgl Pesan</th><th>No Ctr</th><th>Pay IAM</th><th>Pay Ekspds</th><th>Keterangan</th><th></th></tr></thead>
+        <thead>
+          <tr>
+            <th class="num">Nominal</th>
+            <th class="sortable" @click="toggleBayarSort('tglBayar')">Tgl Bayar <span class="sort-icon">{{ bayarSortIcon('tglBayar') }}</span></th>
+            <th class="sortable" @click="toggleBayarSort('tglPesan')">Tgl Berangkat <span class="sort-icon">{{ bayarSortIcon('tglPesan') }}</span></th>
+            <th>No Ctr</th><th>Pay IAM</th><th>Pay Ekspds</th><th>Keterangan</th><th></th>
+          </tr>
+        </thead>
         <tbody>
           <tr
-            v-for="b in bayar" :key="b.id"
+            v-for="b in sortedBayar" :key="b.id"
             :style="rowStyle(bayarColors, b.id)"
             @contextmenu="bayarColors.open($event, b.id)"
             title="Klik kanan buat warnain baris"
@@ -425,5 +459,17 @@ table.dense tbody td {
 }
 table.dense.bank-dense tbody td {
   vertical-align: top;
+}
+.sortable {
+  cursor: pointer;
+  user-select: none;
+}
+.sortable:hover {
+  background: var(--accent-light);
+}
+.sort-icon {
+  font-size: 9px;
+  color: var(--muted);
+  margin-left: 2px;
 }
 </style>

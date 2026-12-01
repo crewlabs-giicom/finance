@@ -239,7 +239,11 @@ const HEADERS = {
   kredit: ['KREDIT', 'CREDIT'],
   pt: ['PT'],
   store: ['STORE'],
-  tag: ['TAG', 'TAGS']
+  tag: ['TAG', 'TAGS'],
+  // Kolom grup match dari sistem lain (nilainya kayak "Match 1"/"Cocok 2") --
+  // baris yang nilai kolom ini SAMA otomatis langsung di-match waktu import,
+  // gak perlu user re-match manual abis upload (lihat import.post.ts).
+  matchLabel: ['MATCH', 'COCOK']
 }
 
 /** COA exact match (trim+case-insensitive) by noCoa di master; kalau belum ada, auto-create
@@ -319,16 +323,18 @@ async function onUpload(evt: Event) {
         store: String(at('store') || '').trim(),
         groupId,
         picId,
-        tag: String(at('tag') || '').trim()
+        tag: String(at('tag') || '').trim(),
+        matchLabel: String(at('matchLabel') || '').trim()
       })
     }
 
-    const res = await api<{ inserted: number; skipped: number; removed: number }>('/api/cek-ump/import', { method: 'POST', body: { rows: payload } })
+    const res = await api<{ inserted: number; skipped: number; removed: number; autoMatched: number; autoMatchGroups: number }>('/api/cek-ump/import', { method: 'POST', body: { rows: payload } })
     await loadAll()
 
     let msg = `${res.removed} baris lama (belum match) diganti, ${res.inserted} baris baru diimpor`
     if (invalid) msg += `, ${invalid} baris tanpa tanggal valid dilewati`
     if (res.skipped) msg += `, ${res.skipped} baris dilewati (duplikat / periode terkunci / data kurang)`
+    if (res.autoMatchGroups) msg += `, ${res.autoMatchGroups} grup (${res.autoMatched} baris) otomatis ke-match dari kolom Match/Cocok di file`
     status.value = { type: res.inserted ? 'ok' : 'err', msg: msg + '.' }
   } catch (e: any) {
     status.value = { type: 'err', msg: e?.data?.statusMessage || e?.message || 'Gagal baca file Excel.' }
