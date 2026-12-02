@@ -209,6 +209,18 @@ async function unmatchGroup(matchNo: number) {
   }
 }
 
+async function deleteRow(r: CekUmpRow) {
+  if (!confirm('Hapus baris ini?')) return
+  try {
+    await api(`/api/cek-ump/${r.id}`, { method: 'DELETE' })
+    selectedIds.delete(r.id)
+    await loadAll()
+    status.value = { type: 'ok', msg: 'Baris dihapus.' }
+  } catch (e: any) {
+    status.value = { type: 'err', msg: e?.data?.statusMessage || 'Gagal hapus baris.' }
+  }
+}
+
 async function removeAll() {
   // Server cuma hapus baris yang BELUM match -- baris yang udah di-match gak akan
   // ikut terhapus ("data yang sudah match gak boleh diotak-atik").
@@ -439,6 +451,7 @@ async function onExport() {
                   @change="multi.toggleAll(unmatchedVisibleIds)"
                 />
               </th>
+              <th class="no-export"></th>
               <th class="sortable" @click="toggleSort('tanggal')">Tanggal <span class="sort-icon">{{ sortIcon('tanggal') }}</span></th>
               <th class="sortable" @click="toggleSort('transaksi')">Transaction <span class="sort-icon">{{ sortIcon('transaksi') }}</span></th>
               <th class="sortable" @click="toggleSort('code')">Code <span class="sort-icon">{{ sortIcon('code') }}</span></th>
@@ -458,6 +471,13 @@ async function onExport() {
               <td class="no-export select-cell">
                 <input type="checkbox" :disabled="r.matchNo !== null || isLocked(r.tanggal)" :checked="selectedIds.has(r.id)" @change="multi.toggle(r.id)" />
                 <span v-if="selectedIds.has(r.id)" class="select-order-badge">{{ selectionOrder(r.id) }}</span>
+              </td>
+              <td class="no-export">
+                <span
+                  class="row-del" :style="r.matchNo !== null || isLocked(r.tanggal) ? 'opacity:.3;pointer-events:none;' : ''"
+                  :title="r.matchNo !== null ? 'Udah jadi anggota grup match -- batalkan dulu' : (isLocked(r.tanggal) ? 'Periode terkunci' : 'Hapus baris ini')"
+                  @click="deleteRow(r)"
+                >✕</span>
               </td>
               <td>{{ r.tanggal }}</td>
               <td>{{ r.transaksi }}</td>
