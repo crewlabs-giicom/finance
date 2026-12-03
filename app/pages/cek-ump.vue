@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { defaultPeriod, fmtNum, fmtRp } from '~/utils/format'
+import { defaultPeriod, fmtNum, fmtRp, parseNum } from '~/utils/format'
 import { findHeaderRow, parseSheetDate, parseSheetNumber } from '~/utils/sheetImport'
 
 const api = useApi()
@@ -47,8 +47,55 @@ async function loadAll() {
     api<Coa[]>('/api/master/coa')
   ])
 }
-await Promise.all([loadAll(), loadGroups(), loadPics()])
+
+// -- Saldo Awal: diisi SEKALI, jadi baseline kolom "Saldo" berjalan di tabel
+// (dihitung di client dari seluruh rows.value, independen dari filter/sort
+// tampilan yang lagi aktif -- lihat saldoOf() di bawah). Widget-nya kecil &
+// otomatis minimize begitu udah pernah keisi, biar gak makan tempat terus.
+const saldoAwal = ref<number | null>(null)
+const saldoAwalInput = ref('')
+const saldoAwalExpanded = ref(false)
+async function loadSaldoAwal() {
+  const res = await api<{ saldoAwal: number | null }>('/api/cek-ump/settings')
+  saldoAwal.value = res.saldoAwal
+  saldoAwalInput.value = res.saldoAwal !== null ? fmtNum(res.saldoAwal) : ''
+  saldoAwalExpanded.value = res.saldoAwal === null // belum pernah diisi -> kebuka otomatis
+}
+async function saveSaldoAwal() {
+  const value = saldoAwalInput.value.trim() === '' ? null : parseNum(saldoAwalInput.value)
+  try {
+    await api('/api/cek-ump/settings', { method: 'PUT', body: { saldoAwal: value } })
+    saldoAwal.value = value
+    saldoAwalExpanded.value = false
+    status.value = { type: 'ok', msg: 'Saldo Awal disimpan.' }
+  } catch (e: any) {
+    status.value = { type: 'err', msg: e?.data?.statusMessage || 'Gagal simpan Saldo Awal.' }
+  }
+}
+
+await Promise.all([loadAll(), loadGroups(), loadPics(), loadSaldoAwal()])
 filterPic.value = (await myPicId()) || filterPic.value
+
+/** Urutan KRONOLOGIS (tanggal, lalu id sbg tie-breaker stabil) -- independen dari
+ *  sortKey/sortDir tampilan, soalnya saldo berjalan harus dihitung dari urutan
+ *  kejadian aslinya, bukan urutan tabel lagi di-sort apa. */
+const chronologicalRows = computed(() =>
+  [...rows.value].sort((a, b) => (a.tanggal < b.tanggal ? -1 : a.tanggal > b.tanggal ? 1 : (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)))
+)
+/** Kredit nambah saldo, Debet ngurangin -- pola sama persis recomputeAccountSaldo
+ *  (server/utils/recomputeSaldo.ts) buat Rincian Bank. */
+const saldoById = computed(() => {
+  const map = new Map<string, number>()
+  let cum = saldoAwal.value || 0
+  for (const r of chronologicalRows.value) {
+    cum += (r.kredit || 0) - (r.debet || 0)
+    map.set(r.id, cum)
+  }
+  return map
+})
+function saldoOf(id: string): number | null {
+  return saldoAwal.value === null ? null : (saldoById.value.get(id) ?? null)
+}
 
 const fromYm = computed(() => `${filterFromYear.value}-${String(filterFromMonth.value).padStart(2, '0')}`)
 const toYm = computed(() => `${filterToYear.value}-${String(filterToMonth.value).padStart(2, '0')}`)
@@ -435,6 +482,17 @@ async function onExport() {
       </select>
       <span class="gm-label" style="margin-left:10px;">Cari:</span>
       <input type="text" v-model="filterSearch" placeholder="Cari transaksi, nominal..." style="width:200px;" />
+
+      <!-- Saldo Awal: diisi sekali, abis disimpan otomatis minimize jadi badge kecil. -->
+      <div v-if="saldoAwalExpanded" style="display:flex;align-items:center;gap:6px;margin-left:10px;">
+        <span class="gm-label">Saldo Awal:</span>
+        <input type="text" v-model="saldoAwalInput" placeholder="0" style="width:130px;text-align:right;" @keyup.enter="saveSaldoAwal" />
+        <button class="btn secondary" style="padding:4px 9px;font-size:11px;" @click="saveSaldoAwal">Simpan</button>
+      </div>
+      <button
+        v-else class="btn secondary no-export" style="padding:4px 9px;font-size:11px;margin-left:10px;" title="Ubah Saldo Awal"
+        @click="saldoAwalExpanded = true"
+      >Saldo Awal: {{ fmtRp(saldoAwal) }} ✎</button>
     </PeriodRangeFilter>
 
     <div v-if="!visibleRows.length" class="empty-state">Belum ada data Cek UMP sesuai filter ini.</div>
@@ -459,6 +517,7 @@ async function onExport() {
               <th class="sortable" @click="toggleSort('coa')">COA <span class="sort-icon">{{ sortIcon('coa') }}</span></th>
               <th class="num sortable" @click="toggleSort('debet')">Debet <span class="sort-icon">{{ sortIcon('debet') }}</span></th>
               <th class="num sortable" @click="toggleSort('kredit')">Kredit <span class="sort-icon">{{ sortIcon('kredit') }}</span></th>
+              <th class="num" title="Saldo berjalan: Saldo Awal + akumulasi Kredit-Debet berurut tanggal">Saldo</th>
               <th class="sortable" @click="toggleSort('pt')">PT <span class="sort-icon">{{ sortIcon('pt') }}</span></th>
               <th class="sortable" @click="toggleSort('store')">Store <span class="sort-icon">{{ sortIcon('store') }}</span></th>
               <th class="sortable" @click="toggleSort('pic')">PIC <span class="sort-icon">{{ sortIcon('pic') }}</span></th>
@@ -486,6 +545,7 @@ async function onExport() {
               <td>{{ coaLabel(r.coaId) }}</td>
               <td class="num">{{ fmtNum(r.debet, true) }}</td>
               <td class="num">{{ fmtNum(r.kredit, true) }}</td>
+              <td class="num">{{ saldoOf(r.id) !== null ? fmtRp(saldoOf(r.id)!) : '-' }}</td>
               <td>{{ r.pt }}</td>
               <td>{{ r.store }}</td>
               <td>{{ picNameOf(r.picId) }}</td>

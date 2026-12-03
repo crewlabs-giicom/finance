@@ -374,6 +374,15 @@ export const cekUmpRows = sqliteTable('cek_ump_rows', {
   matchNoIdx: index('cek_ump_rows_match_no_idx').on(t.matchNo)
 }))
 
+// Satu baris aja (id=1), pola sama persis period_lock -- "Saldo Awal" diisi sekali
+// di awal, jadi baseline kolom "Saldo" berjalan di Cek UMP (saldoAwal + akumulasi
+// Kredit-Debet berurut tanggal, DIHITUNG DI CLIENT, bukan disimpen per baris, biar
+// otomatis ke-update begitu Debet/Kredit baris mana pun diedit tanpa perlu recompute job).
+export const cekUmpSettings = sqliteTable('cek_ump_settings', {
+  id: integer('id').primaryKey().default(1),
+  saldoAwal: real('saldo_awal')
+})
+
 // ---------- Multi Currency (kartu stok FIFO buat rekening mata uang asing) ----------
 export const mcAccounts = sqliteTable('mc_accounts', {
   id: text('id').primaryKey(),
