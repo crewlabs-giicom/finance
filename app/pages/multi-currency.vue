@@ -50,6 +50,13 @@ async function loadTxns() {
 }
 watch(selectedAccountId, loadTxns, { immediate: true })
 
+/** Dipaksa ganti abis alokasi/batalkan -- dipasang sebagai :key di <table> biar Vue
+ *  nge-remount SELURUH tabel dari nol (bukan coba diff per-cell) setelah data lot
+ *  (Sisa Lot/Saldo Rupiah) berubah gara-gara alokasi baru/dibatalkan. Gak dipasang
+ *  di loadTxns() generik (dipanggil juga pas ganti rekening/filter) biar refresh
+ *  rutin tetap ringan, cuma dipicu khusus di 2 aksi yang dikeluhkan. */
+const tableKey = ref(0)
+
 /** Urutan tampil = FIFO beneran: tanggal dulu, `urutan` (tie-breaker dari
  *  urutan baris di file upload) buat baris tanggal sama persis -- sort JS
  *  stabil (ES2019+) jadi baris yang urutan-nya kebetulan sama tetap jaga
@@ -194,6 +201,7 @@ async function submitAllocate(debitTxn: McTxn) {
     await api(`/api/mc/txns/${debitTxn.id}/allocate`, { method: 'POST', body: { allocations: payload } })
     closeAllocate()
     await loadTxns()
+    tableKey.value++
     status.value = { type: 'ok', msg: 'Alokasi kurs disimpan.' }
   } catch (e: any) {
     status.value = { type: 'err', msg: e?.data?.statusMessage || 'Gagal simpan alokasi.' }
@@ -205,6 +213,7 @@ async function cancelAllocate(debitTxn: McTxn) {
   try {
     await api(`/api/mc/txns/${debitTxn.id}/unallocate`, { method: 'POST' })
     await loadTxns()
+    tableKey.value++
     status.value = { type: 'ok', msg: 'Alokasi dibatalkan.' }
   } catch (e: any) {
     status.value = { type: 'err', msg: e?.data?.statusMessage || 'Gagal batalkan alokasi.' }
@@ -343,7 +352,7 @@ async function onUpload(evt: Event) {
 
     <div v-else class="panel">
       <div class="table-wrap">
-        <table class="dense">
+        <table class="dense" :key="tableKey">
           <thead>
             <tr>
               <th>Tanggal</th><th class="col-uraian">Uraian</th>
