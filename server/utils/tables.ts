@@ -117,10 +117,13 @@ export const crud = {
   }),
 
   // ---------- Cek UMP ----------
+  // Sengaja TANPA dateField -- kunci periode di modul ini bukan berdasarkan tanggal baris,
+  // tapi berdasarkan status match (lihat guard custom di server/api/cek-ump/[id].patch.ts
+  // & match.post.ts/unmatch.post.ts): baris yang BELUM match selalu bebas diubah walau
+  // tanggalnya masuk periode terkunci, baris yang UDAH match baru kena kunci.
   cekUmp: defineCrud({
     table: cekUmpRows,
     idPrefix: 'ump',
-    dateField: 'tanggal',
     required: ['tanggal'],
     fields: {
       tanggal: 'date', transaksi: 'str', code: 'str', description: 'text',

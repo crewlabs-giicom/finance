@@ -9,6 +9,10 @@ const TOLERANCE = 0.5
  * sama dengan total Kredit-nya (toleransi floating point), lalu semua baris itu
  * dapat nomor matchNo yang sama -- nomor baru, incremental global (MAX+1, mirror
  * nextPpnUrutan() di server/utils/ppnOrder.ts), jadi gak collision sama grup lain.
+ *
+ * Gak ada cek kunci periode di sini -- baris yang BELUM match ("belum diotak-atik")
+ * bebas di-match kapan pun walau tanggalnya masuk periode terkunci. Begitu match
+ * terbentuk, baris itu baru kena kunci (lihat [id].patch.ts/unmatch.post.ts).
  */
 export default defineEventHandler(async (event) => {
   const body = await readBody(event) || {}
@@ -29,8 +33,6 @@ export default defineEventHandler(async (event) => {
       statusMessage: `Total Debet (Rp ${totalDebet.toLocaleString('id-ID')}) belum sama dengan total Kredit (Rp ${totalKredit.toLocaleString('id-ID')}).`
     })
   }
-
-  for (const r of found) await assertNotLocked(r.tanggal)
 
   const [row] = await db.select({ max: sql<number>`coalesce(max(${cekUmpRows.matchNo}), 0)` }).from(cekUmpRows)
   const matchNo = (row?.max || 0) + 1

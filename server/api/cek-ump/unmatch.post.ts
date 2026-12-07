@@ -1,7 +1,9 @@
 import { eq } from 'drizzle-orm'
 import { cekUmpRows } from '../../database/schema'
 
-/** Batalkan satu grup match -- set matchNo=null buat semua baris yang share nomor itu. */
+/** Batalkan satu grup match -- set matchNo=null buat semua baris yang share nomor itu.
+ *  Beda dari match.post.ts: di sini TETAP dicek kunci periode, soalnya baris yang
+ *  mau dibatalkan statusnya udah match -- itu justru baris yang dikunci. */
 export default defineEventHandler(async (event) => {
   const body = await readBody(event) || {}
   const matchNo = Number(body.matchNo)

@@ -97,6 +97,24 @@ function saldoOf(id: string): number | null {
   return saldoAwal.value === null ? null : (saldoById.value.get(id) ?? null)
 }
 
+/** Saldo berjalan TERPISAH per PT (mulai dari 0 masing-masing, independen dari
+ *  Saldo Awal keseluruhan di atas -- belum ada konsep "saldo awal per PT") --
+ *  tiap PT punya akumulasi Kredit-Debet sendiri, diurut kronologis per grup. */
+const saldoPerPtById = computed(() => {
+  const map = new Map<string, number>()
+  const cumByPt = new Map<string, number>()
+  for (const r of chronologicalRows.value) {
+    const pt = r.pt || ''
+    const next = (cumByPt.get(pt) || 0) + (r.kredit || 0) - (r.debet || 0)
+    cumByPt.set(pt, next)
+    map.set(r.id, next)
+  }
+  return map
+})
+function saldoPerPtOf(id: string): number {
+  return saldoPerPtById.value.get(id) ?? 0
+}
+
 const fromYm = computed(() => `${filterFromYear.value}-${String(filterFromMonth.value).padStart(2, '0')}`)
 const toYm = computed(() => `${filterToYear.value}-${String(filterToMonth.value).padStart(2, '0')}`)
 function inPeriod(tanggal: string) {
@@ -518,6 +536,7 @@ async function onExport() {
               <th class="num sortable" @click="toggleSort('debet')">Debet <span class="sort-icon">{{ sortIcon('debet') }}</span></th>
               <th class="num sortable" @click="toggleSort('kredit')">Kredit <span class="sort-icon">{{ sortIcon('kredit') }}</span></th>
               <th class="num" title="Saldo berjalan: Saldo Awal + akumulasi Kredit-Debet berurut tanggal">Saldo</th>
+              <th class="num" title="Saldo berjalan per PT: akumulasi Kredit-Debet berurut tanggal, dihitung terpisah untuk masing-masing PT">Saldo Per PT</th>
               <th class="sortable" @click="toggleSort('pt')">PT <span class="sort-icon">{{ sortIcon('pt') }}</span></th>
               <th class="sortable" @click="toggleSort('store')">Store <span class="sort-icon">{{ sortIcon('store') }}</span></th>
               <th class="sortable" @click="toggleSort('pic')">PIC <span class="sort-icon">{{ sortIcon('pic') }}</span></th>
@@ -528,13 +547,13 @@ async function onExport() {
           <tbody>
             <tr v-for="r in visibleRows" :key="r.id">
               <td class="no-export select-cell">
-                <input type="checkbox" :disabled="r.matchNo !== null || isLocked(r.tanggal)" :checked="selectedIds.has(r.id)" @change="multi.toggle(r.id)" />
+                <input type="checkbox" :disabled="r.matchNo !== null" :checked="selectedIds.has(r.id)" @change="multi.toggle(r.id)" />
                 <span v-if="selectedIds.has(r.id)" class="select-order-badge">{{ selectionOrder(r.id) }}</span>
               </td>
               <td class="no-export">
                 <span
-                  class="row-del" :style="r.matchNo !== null || isLocked(r.tanggal) ? 'opacity:.3;pointer-events:none;' : ''"
-                  :title="r.matchNo !== null ? 'Udah jadi anggota grup match -- batalkan dulu' : (isLocked(r.tanggal) ? 'Periode terkunci' : 'Hapus baris ini')"
+                  class="row-del" :style="r.matchNo !== null ? 'opacity:.3;pointer-events:none;' : ''"
+                  :title="r.matchNo !== null ? 'Udah jadi anggota grup match -- batalkan dulu' : 'Hapus baris ini'"
                   @click="deleteRow(r)"
                 >✕</span>
               </td>
@@ -546,12 +565,13 @@ async function onExport() {
               <td class="num">{{ fmtNum(r.debet, true) }}</td>
               <td class="num">{{ fmtNum(r.kredit, true) }}</td>
               <td class="num">{{ saldoOf(r.id) !== null ? fmtRp(saldoOf(r.id)!) : '-' }}</td>
+              <td class="num">{{ fmtRp(saldoPerPtOf(r.id)) }}</td>
               <td>{{ r.pt }}</td>
               <td>{{ r.store }}</td>
               <td>{{ picNameOf(r.picId) }}</td>
               <td>
                 <input
-                  class="cell-input" :value="r.keterangan" placeholder="Keterangan..." :disabled="isLocked(r.tanggal)"
+                  class="cell-input" :value="r.keterangan" placeholder="Keterangan..." :disabled="r.matchNo !== null && isLocked(r.tanggal)"
                   @change="patchRow(r, { keterangan: ($event.target as HTMLInputElement).value })"
                 />
               </td>
