@@ -3,6 +3,9 @@ import { depositoRows } from '../../../database/schema'
 
 const FIELDS = ['nama', 'nominal', 'tglMasuk', 'rate', 'jatuhTempo', 'ket', 'groupId']
 
+/** Sengaja TANPA cek kunci periode -- Rekap Saldo (Saldo RK/Deposito/Hutang/Bayar) itu
+ *  data operasional yang terus jalan (jadwal, status, catatan), bukan ledger final kayak
+ *  List Pajak/Cek UMP, jadi dikecualikan dari lock periode biar tetap bisa diupdate. */
 export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, 'id')!
   const body = await readBody(event)
@@ -12,10 +15,6 @@ export default defineEventHandler(async (event) => {
     patch[f] = f === 'nominal' ? (Number(body[f]) || 0) : (body[f] === '' && (f === 'tglMasuk' || f === 'jatuhTempo' || f === 'groupId') ? null : body[f])
   }
   if (Object.keys(patch).length === 0) throw createError({ statusCode: 400, statusMessage: 'Gak ada field yang diupdate.' })
-
-  const [existing] = await db.select().from(depositoRows).where(eq(depositoRows.id, id)).limit(1)
-  if (existing?.tglMasuk) await assertNotLocked(existing.tglMasuk)
-  if (patch.tglMasuk) await assertNotLocked(patch.tglMasuk)
 
   await db.update(depositoRows).set(patch).where(eq(depositoRows.id, id))
   return { ok: true }

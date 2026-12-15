@@ -17,11 +17,10 @@ export default defineEventHandler(async (event) => {
     `${r.groupId || ''}|${r.nominal || 0}|${r.tglBayar || ''}|${(r.noCtr || '').trim().toUpperCase()}`
   const seen = new Set(existing.map(r => dupKey(r as any)))
 
-  const lockYm = await getPeriodLockYm()
+  // Sengaja TANPA cek kunci periode -- lihat rekap/deposito/[id].patch.ts.
   const values: typeof bayarRows.$inferInsert[] = []
-  let dup = 0, skipped = 0
+  let dup = 0
   for (const item of input) {
-    if (lockYm && item.tglBayar && String(item.tglBayar).slice(0, 7) <= lockYm) { skipped++; continue }
     const row = {
       groupId: item.groupId || null,
       nominal: Number(item.nominal) || 0,
@@ -39,5 +38,5 @@ export default defineEventHandler(async (event) => {
   }
 
   if (values.length) await db.insert(bayarRows).values(values)
-  return { inserted: values.length, duplikat: dup, skipped }
+  return { inserted: values.length, duplikat: dup }
 })
