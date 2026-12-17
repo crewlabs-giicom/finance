@@ -2,7 +2,6 @@
 import { autoGrow, defaultPeriod, fmtRp, formatDateShort, parseTagList, lightenColor } from '~/utils/format'
 
 const api = useApi()
-const { pics, load: loadPics } = usePics()
 const { groups, load: loadGroups } = useGroups()
 const { isLocked, lockYm, label: lockLabel, refresh: refreshLock } = usePeriodLock()
 type Account = { id: string; groupId: string | null; picId: string | null; bankType: string; namaRek: string; noRek: string; saldoAwal: number | null }
@@ -29,10 +28,11 @@ await refreshLock()
 const { year: defYear, month: defMonth } = defaultPeriod(today, lockYm.value)
 const filterDateFrom = ref(firstOfMonth(defYear, defMonth))
 const filterDateTo = ref(lastOfMonth(defYear, defMonth))
-const filterPic = ref('') // '' = semua PIC
 const filterBank = ref('') // '' = semua bank
 const filterAccount = ref('') // '' = belum pilih rekening — datanya sengaja gak ditampilin dulu
 const filterSearch = ref('')
+const filterTags = ref<string[]>([]) // kosong = semua tag
+const tagOptions = computed(() => tags.value.map(t => ({ value: t.nama, label: t.nama })))
 
 /** Endpoint /api/bank-txns di-scope ke satu rekening + rentang tanggal (lihat
  *  komentar di server/api/bank-txns/index.get.ts) — jangan di-fetch kalau
@@ -51,17 +51,10 @@ async function loadAll() {
   ])
   await loadTxns()
 }
-await Promise.all([loadAll(), loadPics(), loadGroups()])
-try {
-  const me = await api<{ picId: string | null }>('/api/auth/me')
-  if (me.picId) filterPic.value = me.picId
-} catch {}
+await Promise.all([loadAll(), loadGroups()])
 
 const visibleAccounts = computed(() =>
-  accounts.value.filter(a =>
-    (!filterPic.value || a.picId === filterPic.value) &&
-    (!filterBank.value || a.bankType === filterBank.value)
-  )
+  accounts.value.filter(a => (!filterBank.value || a.bankType === filterBank.value))
 )
 
 // Kalau rekening yang lagi dipilih jadi gak cocok lagi sama filter PIC/Bank (atau ke-hapus), reset pilihannya.
@@ -114,9 +107,15 @@ function txnsForAccount(accId: string) {
     if (qDigits && ((t.debet && String(Math.round(t.debet)).includes(qDigits)) || (t.kredit && String(Math.round(t.kredit)).includes(qDigits)))) return true
     return false
   }
+  function matchesTagFilter(t: Txn) {
+    if (!filterTags.value.length) return true
+    const list = parseTagList(t.tag)
+    return filterTags.value.some(tag => list.includes(tag))
+  }
   return txns.value
     .filter(t => t.accountId === accId && t.tanggal >= filterDateFrom.value && t.tanggal <= filterDateTo.value)
     .filter(matchesSearch)
+    .filter(matchesTagFilter)
     .sort((a, b) => (a.tanggal < b.tanggal ? -1 : a.tanggal > b.tanggal ? 1 : (a.urutan ?? 0) - (b.urutan ?? 0)))
 }
 
@@ -125,6 +124,7 @@ const PAGE_SIZE = 50
 const currentPage = ref(1)
 watch([filterAccount, filterDateFrom, filterDateTo], () => { currentPage.value = 1; loadTxns() })
 watch(filterSearch, () => { currentPage.value = 1 })
+watch(filterTags, () => { currentPage.value = 1 })
 
 const allTxnsForSelected = computed(() => selectedAccount.value ? txnsForAccount(selectedAccount.value.id) : [])
 const totalPages = computed(() => Math.max(1, Math.ceil(allTxnsForSelected.value.length / PAGE_SIZE)))
@@ -412,11 +412,8 @@ async function onExport() {
       <input type="date" v-model="filterDateFrom" />
       <span class="gm-label">s/d</span>
       <input type="date" v-model="filterDateTo" />
-      <span class="gm-label" style="margin-left:10px;">PIC:</span>
-      <select v-model="filterPic">
-        <option value="">Semua PIC</option>
-        <option v-for="p in pics" :key="p.id" :value="p.id">{{ p.nama }}</option>
-      </select>
+      <span class="gm-label" style="margin-left:10px;">Tag:</span>
+      <MultiSelectFilter v-model="filterTags" :options="tagOptions" placeholder="Semua Tag" />
       <span class="gm-label" style="margin-left:10px;">Bank:</span>
       <select v-model="filterBank">
         <option value="">Semua Bank</option>
@@ -455,7 +452,7 @@ async function onExport() {
     </div>
 
     <div v-if="!accounts.length" class="empty-state">Belum ada rekening bank. Tambahkan dulu lewat menu "Master Data".</div>
-    <div v-else-if="!visibleAccounts.length" class="empty-state">Gak ada rekening yang cocok sama filter PIC/Bank ini.</div>
+    <div v-else-if="!visibleAccounts.length" class="empty-state">Gak ada rekening yang cocok sama filter Bank ini.</div>
     <div v-else-if="!selectedAccount" class="empty-state">Pilih rekening dulu di filter "Rekening" di atas buat lihat datanya.</div>
 
     <div v-else class="panel">
