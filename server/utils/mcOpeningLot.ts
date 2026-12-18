@@ -33,7 +33,11 @@ export async function syncOpeningLot(accountId: string, saldoAwal: number | null
     if (!wantsLot) {
       await db.delete(mcTxns).where(eq(mcTxns.id, existing.id))
     } else if (changed) {
-      await db.update(mcTxns).set({ kredit: saldoAwal || 0, kurs: kursAwal }).where(eq(mcTxns.id, existing.id))
+      // "Saldo" baris ini = saldo FX rekening PERSIS SETELAH baris Saldo Awal --
+      // berhubung ini baris pertama (tanggal sentinel paling lama), itu ya saldoAwal
+      // itu sendiri (sama kayak kredit-nya), bukan 0 -- 0 cuma bener kalau rekeningnya
+      // belum pernah ada isi apa pun.
+      await db.update(mcTxns).set({ kredit: saldoAwal || 0, kurs: kursAwal, saldo: saldoAwal || 0 }).where(eq(mcTxns.id, existing.id))
     }
     return
   }
@@ -48,7 +52,7 @@ export async function syncOpeningLot(accountId: string, saldoAwal: number | null
       noBank: '',
       debet: 0,
       kredit: saldoAwal || 0,
-      saldo: 0,
+      saldo: saldoAwal || 0,
       kurs: kursAwal,
       urutan: 0,
       isOpening: true

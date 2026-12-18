@@ -4,6 +4,7 @@ definePageMeta({ layout: 'auth' })
 const { fetch: refreshSession } = useUserSession()
 const email = ref('')
 const password = ref('')
+const showPassword = ref(false)
 const error = ref('')
 const loading = ref(false)
 
@@ -34,7 +35,14 @@ async function onSubmit() {
       </div>
       <div class="field">
         <label>Password</label>
-        <input v-model="password" type="password" required autocomplete="current-password" />
+        <div class="password-wrap">
+          <input v-model="password" :type="showPassword ? 'text' : 'password'" required autocomplete="current-password" />
+          <button
+            type="button" class="password-toggle"
+            :title="showPassword ? 'Sembunyikan password' : 'Lihat password'"
+            @click="showPassword = !showPassword"
+          >{{ showPassword ? '🙈' : '👁️' }}</button>
+        </div>
       </div>
       <button class="btn auth-submit" type="submit" :disabled="loading">
         {{ loading ? 'Memproses...' : 'Masuk' }}

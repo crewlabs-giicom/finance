@@ -5,6 +5,7 @@ const { fetch: refreshSession } = useUserSession()
 const name = ref('')
 const email = ref('')
 const password = ref('')
+const showPassword = ref(false)
 const error = ref('')
 const loading = ref(false)
 
@@ -39,7 +40,14 @@ async function onSubmit() {
       </div>
       <div class="field">
         <label>Password</label>
-        <input v-model="password" type="password" required minlength="6" autocomplete="new-password" />
+        <div class="password-wrap">
+          <input v-model="password" :type="showPassword ? 'text' : 'password'" required minlength="6" autocomplete="new-password" />
+          <button
+            type="button" class="password-toggle"
+            :title="showPassword ? 'Sembunyikan password' : 'Lihat password'"
+            @click="showPassword = !showPassword"
+          >{{ showPassword ? '🙈' : '👁️' }}</button>
+        </div>
       </div>
       <button class="btn auth-submit" type="submit" :disabled="loading">
         {{ loading ? 'Memproses...' : 'Daftar' }}

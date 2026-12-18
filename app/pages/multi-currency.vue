@@ -28,6 +28,8 @@ const txns = ref<McTxn[]>([])
 const allocations = ref<McAllocation[]>([])
 const filterGroup = ref('')
 const selectedAccountId = ref('')
+const filterDateFrom = ref('') // kosong = gak dibatesin (tetap nampilin seluruh histori kayak sebelumnya)
+const filterDateTo = ref('')
 const status = ref<{ type: 'ok' | 'err'; msg: string } | null>(null)
 const root = ref<HTMLElement | null>(null)
 
@@ -66,6 +68,17 @@ const sortedTxns = computed(() =>
     if (a.tanggal !== b.tanggal) return a.tanggal < b.tanggal ? -1 : 1
     return (a.urutan ?? 0) - (b.urutan ?? 0)
   })
+)
+
+/** Filter tanggal cuma mbatesin TAMPILAN tabel -- perhitungan FIFO (usedOfLot/
+ *  remainingOfLot/saldoRupiahOf) tetap jalan dari sortedTxns PENUH (gak ikut
+ *  difilter), soalnya saldo berjalan & sisa lot harus akumulasi dari histori
+ *  lengkap, bukan cuma potongan tanggal yang lagi dilihat. */
+const visibleTxns = computed(() =>
+  sortedTxns.value.filter(r =>
+    (!filterDateFrom.value || r.tanggal >= filterDateFrom.value) &&
+    (!filterDateTo.value || r.tanggal <= filterDateTo.value)
+  )
 )
 
 function allocationsFor(debitTxnId: string) {
@@ -128,11 +141,29 @@ function kursList(r: McTxn): number[] {
   return []
 }
 
-/** Nilai Rupiah dari SISA (belum terpakai) 1 lot kredit -- ditaro di kolom "Saldo
- *  Rupiah" sebelah "Sisa Lot". Null buat baris debit (gak punya konsep "sisa"). */
-function remainingRupiah(r: McTxn): number | null {
-  if (r.kredit > 0 && r.kurs != null) return remainingOfLot(r) * r.kurs
-  return null
+/** "Saldo Rupiah" = saldo portofolio KUMULATIF dalam Rupiah berjalan dari baris
+ *  paling awal -- mirror kolom "Saldo" (saldo FX mentah dari rekening) tapi
+ *  dikonversi Rupiah, BUKAN nilai transaksi baris itu sendiri (itu udah ada di
+ *  kolom "Nilai Rupiah"). Makanya selalu keisi di SEMUA baris, termasuk debit:
+ *  kredit nambah (kredit*kurs), debit ngurangin SEBESAR nilai yang BENERAN udah
+ *  dialokasikan (rupiahValue) -- debit yang belum dialokasikan belum ngurangin
+ *  apa-apa (nilainya belum ketahuan), nanti ke-update begitu dialokasikan.
+ *  Dihitung dari sortedTxns PENUH (bukan visibleTxns) biar gak kepotong filter tanggal. */
+const saldoRupiahById = computed(() => {
+  const map = new Map<string, number>()
+  let cum = 0
+  for (const r of sortedTxns.value) {
+    if (r.kredit > 0 && r.kurs != null) cum += r.kredit * r.kurs
+    else if (r.debet > 0) {
+      const v = rupiahValue(r)
+      if (v !== null) cum -= v
+    }
+    map.set(r.id, cum)
+  }
+  return map
+})
+function saldoRupiahOf(id: string): number {
+  return saldoRupiahById.value.get(id) ?? 0
 }
 
 /** Warna cell No Bank -- pola sama persis Rincian Bank: merah kalau debit (uang
@@ -334,6 +365,10 @@ async function onUpload(evt: Event) {
           {{ uploading ? '⏳ Memproses…' : '📤 Upload Excel' }}
           <input type="file" accept=".xlsx,.xls" style="display:none;" :disabled="uploading || !selectedAccountId" @change="onUpload" />
         </label>
+        <span class="gm-label" style="margin-left:10px;">Tampilkan:</span>
+        <input type="date" v-model="filterDateFrom" />
+        <span class="gm-label">s/d</span>
+        <input type="date" v-model="filterDateTo" />
         <div v-if="lockYm" class="lock-banner no-export" style="margin:0 0 0 auto;">
           🔒 Periode terkunci sampai <strong>{{ lockLabel }}</strong>.
         </div>
@@ -349,6 +384,9 @@ async function onUpload(evt: Event) {
     <div v-else-if="!sortedTxns.length" class="empty-state">
       Belum ada transaksi di rekening ini. Upload file mutasi bank lewat tombol di atas.
     </div>
+    <div v-else-if="!visibleTxns.length" class="empty-state">
+      Gak ada transaksi yang cocok sama filter tanggal ini.
+    </div>
 
     <div v-else class="panel">
       <div class="table-wrap">
@@ -362,13 +400,13 @@ async function onUpload(evt: Event) {
             </tr>
           </thead>
           <tbody>
-            <template v-for="r in sortedTxns" :key="r.id">
+            <template v-for="r in visibleTxns" :key="r.id">
               <tr>
                 <td>{{ r.tanggal }}</td>
                 <td class="col-uraian">{{ r.description }}</td>
                 <td class="num">{{ r.debet ? fmtNum(r.debet) : '' }}</td>
                 <td class="num">{{ r.kredit ? fmtNum(r.kredit) : '' }}</td>
-                <td class="num">{{ fmtNum(r.saldo) }}</td>
+                <td class="num">{{ fmtNum(r.isOpening ? r.kredit : r.saldo) }}</td>
                 <td class="num">
                   <input
                     v-if="r.kredit > 0" class="cell-input" style="text-align:right;width:100px;"
@@ -387,7 +425,7 @@ async function onUpload(evt: Event) {
                   <span v-else-if="r.debet > 0" style="color:#999;font-style:italic;">Belum dialokasikan</span>
                 </td>
                 <td class="num">{{ r.kredit > 0 ? fmtNum(remainingOfLot(r)) : '' }}</td>
-                <td class="num">{{ r.kredit > 0 ? fmtRp2(remainingRupiah(r)) : '' }}</td>
+                <td class="num">{{ fmtRp2(saldoRupiahOf(r.id)) }}</td>
                 <td :style="noBankCellStyle(r)">
                   <input
                     class="cell-input" :value="r.noBank" style="width:120px;"
