@@ -21,7 +21,10 @@ type SimpleMaster = { id: string; kind: 'tipe' | 'kategori' | 'div'; value: stri
 type Pic = { id: string; nama: string; urutan: number }
 type UserRow = { id: string; name: string; email: string; role: string; picId: string | null }
 type Store = { id: string; groupId: string | null; nama: string; platform: string | null; saldoAwal: number }
-type McAccount = { id: string; groupId: string | null; namaRek: string; noRek: string | null; currency: string; kursAwal: number | null; saldoAwal: number | null }
+type McAccount = {
+  id: string; groupId: string | null; namaRek: string; noRek: string | null; currency: string; kursAwal: number | null; saldoAwal: number | null
+  noBankFormatDebet: string | null; noBankFormatKredit: string | null
+}
 
 const groups = ref<Group[]>([])
 const accounts = ref<Account[]>([])
@@ -496,9 +499,14 @@ const filteredNpwps = computed(() => {
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th></th><th>Grup</th><th>Nama Rekening</th><th>No. Rekening</th><th>Mata Uang</th><th class="num">Kurs Awal</th><th class="num">Saldo Awal</th></tr></thead>
+          <thead>
+            <tr>
+              <th></th><th>Grup</th><th>Nama Rekening</th><th>No. Rekening</th><th>Mata Uang</th><th class="num">Kurs Awal</th><th class="num">Saldo Awal</th>
+              <th>Format No Bank (Debet)</th><th>Format No Bank (Kredit)</th>
+            </tr>
+          </thead>
           <tbody>
-            <tr v-if="!mcAccounts.length"><td colspan="7" class="empty-state">Belum ada rekening.</td></tr>
+            <tr v-if="!mcAccounts.length"><td colspan="9" class="empty-state">Belum ada rekening.</td></tr>
             <tr v-for="a in mcAccounts" :key="a.id">
               <td><span class="row-del" @click="deleteMcAccount(a.id)">✕</span></td>
               <td>
@@ -513,7 +521,8 @@ const filteredNpwps = computed(() => {
               <td class="num">
                 <input
                   class="cell-input" style="text-align:right;width:110px;" placeholder="belum diisi"
-                  :value="a.kursAwal === null ? '' : fmtNum(a.kursAwal)"
+                  :value="a.kursAwal === null ? '' : fmtNum(a.kursAwal, false, 3)"
+                  title="Kurs selalu boleh dikoreksi -- kalau lot ini udah kepake alokasi, koreksinya ikut ke-apply ke alokasi yang udah ada."
                   @change="patchMcAccount(a, { kursAwal: ($event.target as HTMLInputElement).value.trim() === '' ? null : parseNum(($event.target as HTMLInputElement).value) })"
                 />
               </td>
@@ -521,15 +530,34 @@ const filteredNpwps = computed(() => {
                 <input
                   class="cell-input" style="text-align:right;width:110px;" placeholder="belum diisi"
                   :value="a.saldoAwal === null ? '' : fmtNum(a.saldoAwal)"
-                  title="Otomatis jadi lot FIFO pertama di menu Multi Currency"
+                  title="Otomatis jadi lot FIFO pertama di menu Multi Currency. Boleh dikoreksi kapan pun, asal gak diturunin di bawah total yang udah dialokasikan dari lot ini."
                   @change="patchMcAccount(a, { saldoAwal: ($event.target as HTMLInputElement).value.trim() === '' ? null : parseNum(($event.target as HTMLInputElement).value) })"
+                />
+              </td>
+              <td>
+                <input
+                  class="cell-input" style="min-width:110px;" placeholder="mis. BKIM/"
+                  :value="a.noBankFormatDebet ?? ''" title="Contoh: isi 'BKIM/' -> No Bank otomatis jadi 'BKIM/2026/08/' waktu Debet keisi."
+                  @change="patchMcAccount(a, { noBankFormatDebet: ($event.target as HTMLInputElement).value })"
+                />
+              </td>
+              <td>
+                <input
+                  class="cell-input" style="min-width:110px;" placeholder="mis. BKIM/"
+                  :value="a.noBankFormatKredit ?? ''" title="Contoh: isi 'BKIM/' -> No Bank otomatis jadi 'BKIM/2026/08/' waktu Kredit keisi."
+                  @change="patchMcAccount(a, { noBankFormatKredit: ($event.target as HTMLInputElement).value })"
                 />
               </td>
             </tr>
           </tbody>
         </table>
       </div>
-      <p class="hint">Kurs Awal &amp; Saldo Awal otomatis jadi lot kredit pertama (tanggal paling lama) di menu Multi Currency, biar saldo yang udah ada sebelum mulai upload mutasi tetap bisa dipakai buat alokasi kurs. Diisi ulang gak bisa kalau lot itu udah kepake alokasi -- batalkan dulu alokasinya di menu Multi Currency.</p>
+      <p class="hint">Kurs Awal &amp; Saldo Awal otomatis jadi lot kredit pertama (tanggal paling lama) di menu Multi Currency, biar saldo yang udah ada sebelum mulai upload mutasi tetap bisa dipakai buat alokasi kurs. Kurs Awal selalu boleh dikoreksi (ikut ke-apply ke alokasi yang udah kepake). Saldo Awal juga boleh dikoreksi kapan pun, asal gak diturunin sampai di bawah total yang udah dialokasikan dari lot itu -- kalau mau turun di bawah itu, batalkan dulu sebagian alokasinya di menu Multi Currency.</p>
+      <p class="hint">
+        Format No Bank: isi mis. "BKIM/" di kolom Debet/Kredit rekening ini, nanti kolom "No Bank" di Multi Currency otomatis
+        keisi "BKIM/2026/08/" (tahun/bulan dari tanggal transaksinya) waktu upload Excel baru buat baris yang sisi Debet
+        atau Kredit-nya keisi. Kosongkan buat matiin.
+      </p>
       <p class="hint">Rekening mata uang asing buat menu Multi Currency — tracking kurs tiap uang masuk (lot) dan alokasi FIFO waktu uang keluar.</p>
     </div>
 

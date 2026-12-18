@@ -1,5 +1,6 @@
 import { eq, sql } from 'drizzle-orm'
 import { mcTxns } from '../../../database/schema'
+import { generateMcNoBankBatch } from '../../../utils/mcNoBankFormat'
 
 /**
  * Insert banyak baris sekaligus (importer Excel) -- mirip bulkCreate generik di
@@ -49,6 +50,14 @@ export default defineEventHandler(async (event) => {
       urutan: await nextUrutan(String(item.accountId))
     })
   }
+
+  // Auto-generate "No Bank" buat baris yang rekeningnya punya format diset di Master Data --
+  // baris baru dari import selalu belum punya No Bank (diisi manual belakangan di UI kalau
+  // formatnya dimatikan), jadi aman langsung timpa tanpa perlu cek kosong dulu.
+  const autoNoBank = await generateMcNoBankBatch(values.map(v => ({
+    accountId: v.accountId as string, debet: v.debet as number, kredit: v.kredit as number, tanggal: v.tanggal as string
+  })))
+  values.forEach((v, i) => { if (autoNoBank[i]) v.noBank = autoNoBank[i] })
 
   // Dipotong per 500 baris supaya jumlah bound parameter tetap jauh di bawah
   // SQLITE_MAX_VARIABLE_NUMBER (32766 di build better-sqlite3).

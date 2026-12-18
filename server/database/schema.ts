@@ -399,6 +399,11 @@ export const mcAccounts = sqliteTable('mc_accounts', {
   // khusus terpisah di eligibleLots()/remainingOfLot().
   kursAwal: real('kurs_awal'),
   saldoAwal: real('saldo_awal'),
+  // Prefix format buat auto-generate kolom "No Bank" di Multi Currency, pola sama persis
+  // bankAccounts.noBankFormatDebet/Kredit di atas (mis. "BKIM/" -> jadi "BKIM/2026/08/001").
+  // Null/kosong = auto-generate dimatikan buat sisi itu.
+  noBankFormatDebet: text('no_bank_format_debet'),
+  noBankFormatKredit: text('no_bank_format_kredit'),
   urutan: integer('urutan').notNull().default(0)
 }, (t) => ({
   groupIdx: index('mc_accounts_group_idx').on(t.groupId)
@@ -411,6 +416,7 @@ export const mcTxns = sqliteTable('mc_txns', {
   description: text('description').default(''),
   teller: text('teller').default(''),
   noBank: text('no_bank').default(''), // referensi manual bebas, pola sama "No Bank" di Rincian Bank
+  keterangan: text('keterangan').default(''), // catatan bebas manual, pola sama "Catatan" di Rincian Bank
   debet: real('debet').notNull().default(0), // uang keluar, dalam mata uang asing
   kredit: real('kredit').notNull().default(0), // uang masuk, dalam mata uang asing -> jadi "lot" FIFO
   saldo: real('saldo').notNull().default(0), // saldo berjalan dari file bank -- informatif aja, gak dihitung ulang

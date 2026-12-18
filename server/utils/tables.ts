@@ -138,7 +138,10 @@ export const crud = {
     idPrefix: 'mca',
     orderField: 'urutan',
     required: ['namaRek', 'currency'],
-    fields: { groupId: 'ref', namaRek: 'str', noRek: 'str', currency: 'str', kursAwal: 'numOrNull', saldoAwal: 'numOrNull' }
+    fields: {
+      groupId: 'ref', namaRek: 'str', noRek: 'str', currency: 'str', kursAwal: 'numOrNull', saldoAwal: 'numOrNull',
+      noBankFormatDebet: 'str', noBankFormatKredit: 'str'
+    }
   }),
 
   mcTxns: defineCrud({
@@ -148,7 +151,7 @@ export const crud = {
     orderField: 'urutan',
     required: ['accountId', 'tanggal'],
     fields: {
-      accountId: 'ref', tanggal: 'date', description: 'text', teller: 'str', noBank: 'str',
+      accountId: 'ref', tanggal: 'date', description: 'text', teller: 'str', noBank: 'str', keterangan: 'text',
       debet: 'num', kredit: 'num', saldo: 'num', kurs: 'numOrNull'
     }
   })

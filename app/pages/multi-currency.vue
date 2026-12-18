@@ -18,7 +18,7 @@ const { readFileRows } = useXlsx()
 type McAccount = { id: string; groupId: string | null; namaRek: string; noRek: string | null; currency: string }
 type McTxn = {
   id: string; accountId: string; tanggal: string; description: string | null; teller: string | null
-  noBank: string | null; debet: number; kredit: number; saldo: number; kurs: number | null
+  noBank: string | null; keterangan: string | null; debet: number; kredit: number; saldo: number; kurs: number | null
   urutan: number | null; isOpening: boolean
 }
 type McAllocation = { id: string; debitTxnId: string; creditTxnId: string; jumlahFx: number; kurs: number }
@@ -181,6 +181,17 @@ async function patchNoBank(r: McTxn, value: string) {
     status.value = null
   } catch (e: any) {
     status.value = { type: 'err', msg: e?.data?.statusMessage || 'Gagal update No Bank.' }
+    await loadTxns()
+  }
+}
+
+async function patchKeterangan(r: McTxn, value: string) {
+  try {
+    await api(`/api/mc/txns/${r.id}`, { method: 'PATCH', body: { keterangan: value } })
+    r.keterangan = value
+    status.value = null
+  } catch (e: any) {
+    status.value = { type: 'err', msg: e?.data?.statusMessage || 'Gagal update Keterangan.' }
     await loadTxns()
   }
 }
@@ -440,7 +451,7 @@ async function onUpload(evt: Event) {
               <th>Tanggal</th><th class="col-uraian">Uraian</th>
               <th class="num">Debet</th><th class="num">Kredit</th><th class="num">Saldo</th>
               <th class="num">Kurs</th><th class="num">Nilai Rupiah</th><th class="num">Sisa Lot</th><th class="num">Saldo Rupiah</th>
-              <th>No Bank</th><th>Aksi</th>
+              <th>No Bank</th><th>Keterangan</th><th>Aksi</th>
             </tr>
           </thead>
           <tbody>
@@ -461,15 +472,15 @@ async function onUpload(evt: Event) {
                 <td class="num">
                   <input
                     v-if="r.kredit > 0" class="cell-input" style="text-align:right;width:100px;"
-                    :value="r.kurs === null ? '' : fmtNum(r.kurs)" placeholder="isi kurs"
+                    :value="r.kurs === null ? '' : fmtNum(r.kurs, false, 3)" placeholder="isi kurs"
                     :disabled="isLocked(r.tanggal) || usedOfLot(r.id) > 0.001 || r.isOpening"
                     :title="r.isOpening ? 'Saldo Awal -- ubah lewat Master Data' : (usedOfLot(r.id) > 0.001 ? 'Lot ini udah kepake alokasi -- batalkan dulu buat ubah kurs' : '')"
                     @change="patchKurs(r, ($event.target as HTMLInputElement).value)"
                   />
                   <span v-else-if="r.debet > 0 && kursList(r).length > 1">
-                    <span v-for="(k, ki) in kursList(r)" :key="ki" style="display:block;font-size:10px;line-height:1.3;color:var(--muted);">{{ fmtNum(k) }}</span>
+                    <span v-for="(k, ki) in kursList(r)" :key="ki" style="display:block;font-size:10px;line-height:1.3;color:var(--muted);">{{ fmtNum(k, false, 3) }}</span>
                   </span>
-                  <span v-else-if="r.debet > 0 && kursList(r).length === 1">{{ fmtNum(kursList(r)[0]) }}</span>
+                  <span v-else-if="r.debet > 0 && kursList(r).length === 1">{{ fmtNum(kursList(r)[0], false, 3) }}</span>
                 </td>
                 <td class="num">
                   <span v-if="rupiahValue(r) !== null">{{ fmtRp2(rupiahValue(r)) }}</span>
@@ -485,6 +496,13 @@ async function onUpload(evt: Event) {
                   />
                 </td>
                 <td>
+                  <input
+                    class="cell-input" :value="r.keterangan" style="width:140px;"
+                    :disabled="isLocked(r.tanggal) || r.isOpening"
+                    @change="patchKeterangan(r, ($event.target as HTMLInputElement).value)"
+                  />
+                </td>
+                <td>
                   <template v-if="r.debet > 0">
                     <button v-if="!allocationsFor(r.id).length" class="btn secondary" style="padding:3px 8px;font-size:11px;" title="Alokasikan" @click="openAllocate(r)">🔗</button>
                     <button v-else class="btn danger" style="padding:3px 8px;font-size:11px;" @click="cancelAllocate(r)">Batalkan</button>
@@ -492,7 +510,7 @@ async function onUpload(evt: Event) {
                 </td>
               </tr>
               <tr v-if="expandedDebitId === r.id" class="alloc-panel-row">
-                <td colspan="12">
+                <td colspan="13">
                   <div class="alloc-panel">
                     <strong>Pilih lot kredit buat debit {{ fmtNum(r.debet) }} (tanggal {{ r.tanggal }}):</strong>
                     <table class="dense alloc-lot-table">
@@ -502,7 +520,7 @@ async function onUpload(evt: Event) {
                         <tr v-for="lot in eligibleLots(r)" :key="lot.id">
                           <td>{{ lot.tanggal }}</td>
                           <td class="num">{{ fmtNum(remainingOfLot(lot)) }}</td>
-                          <td class="num">{{ fmtNum(lot.kurs) }}</td>
+                          <td class="num">{{ fmtNum(lot.kurs, false, 3) }}</td>
                           <td class="num"><input class="cell-input" style="text-align:right;width:100px;" v-model="allocDraft[lot.id]" placeholder="0" /></td>
                         </tr>
                       </tbody>
