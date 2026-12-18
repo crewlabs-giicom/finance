@@ -185,6 +185,42 @@ async function patchNoBank(r: McTxn, value: string) {
   }
 }
 
+// -- centang buat hapus banyak transaksi sekaligus --
+// Baris yang gak boleh dicentang/dihapus: Saldo Awal (isOpening), baris yang udah
+// kepake di alokasi (sebagai debit maupun lot kredit), atau periode terkunci --
+// mirror guard yang sama di server/api/mc/txns/[id].delete.ts, biar gak nyentang
+// baris yang pasti bakal ditolak servernya.
+const multi = useMultiSelect()
+const selectedIds = multi.selectedIds
+function isUsedInAllocation(id: string) {
+  return allocations.value.some(a => a.debitTxnId === id || a.creditTxnId === id)
+}
+function canDelete(r: McTxn) {
+  return !r.isOpening && !isUsedInAllocation(r.id) && !isLocked(r.tanggal)
+}
+const deletableVisibleIds = computed(() => visibleTxns.value.filter(canDelete).map(r => r.id))
+
+async function deleteSelected() {
+  const ids = [...selectedIds]
+  if (!ids.length) return
+  if (!confirm(`Hapus ${ids.length} transaksi terpilih?`)) return
+  let ok = 0, fail = 0
+  for (const id of ids) {
+    try {
+      await api(`/api/mc/txns/${id}`, { method: 'DELETE' })
+      selectedIds.delete(id)
+      ok++
+    } catch {
+      fail++
+    }
+  }
+  await loadTxns()
+  tableKey.value++
+  status.value = fail
+    ? { type: 'err', msg: `${ok} transaksi dihapus, ${fail} gagal (kemungkinan udah dipakai alokasi / periode terkunci).` }
+    : { type: 'ok', msg: `${ok} transaksi dihapus.` }
+}
+
 // -- alokasi FIFO --
 const expandedDebitId = ref<string | null>(null)
 const allocDraft = reactive<Record<string, string>>({})
@@ -369,6 +405,7 @@ async function onUpload(evt: Event) {
         <input type="date" v-model="filterDateFrom" />
         <span class="gm-label">s/d</span>
         <input type="date" v-model="filterDateTo" />
+        <button v-if="selectedIds.size" class="btn danger" style="margin-left:10px;" @click="deleteSelected">🗑 Hapus {{ selectedIds.size }} Terpilih</button>
         <div v-if="lockYm" class="lock-banner no-export" style="margin:0 0 0 auto;">
           🔒 Periode terkunci sampai <strong>{{ lockLabel }}</strong>.
         </div>
@@ -393,6 +430,13 @@ async function onUpload(evt: Event) {
         <table class="dense" :key="tableKey">
           <thead>
             <tr>
+              <th>
+                <input
+                  type="checkbox"
+                  :checked="deletableVisibleIds.length > 0 && deletableVisibleIds.every(id => selectedIds.has(id))"
+                  @change="multi.toggleAll(deletableVisibleIds)"
+                />
+              </th>
               <th>Tanggal</th><th class="col-uraian">Uraian</th>
               <th class="num">Debet</th><th class="num">Kredit</th><th class="num">Saldo</th>
               <th class="num">Kurs</th><th class="num">Nilai Rupiah</th><th class="num">Sisa Lot</th><th class="num">Saldo Rupiah</th>
@@ -402,6 +446,13 @@ async function onUpload(evt: Event) {
           <tbody>
             <template v-for="r in visibleTxns" :key="r.id">
               <tr>
+                <td>
+                  <input
+                    type="checkbox" :checked="selectedIds.has(r.id)" :disabled="!canDelete(r)"
+                    :title="r.isOpening ? 'Baris Saldo Awal gak bisa dihapus' : (isUsedInAllocation(r.id) ? 'Udah dipakai di alokasi -- batalkan dulu' : (isLocked(r.tanggal) ? 'Periode terkunci' : ''))"
+                    @change="multi.toggle(r.id)"
+                  />
+                </td>
                 <td>{{ r.tanggal }}</td>
                 <td class="col-uraian">{{ r.description }}</td>
                 <td class="num">{{ r.debet ? fmtNum(r.debet) : '' }}</td>
@@ -441,7 +492,7 @@ async function onUpload(evt: Event) {
                 </td>
               </tr>
               <tr v-if="expandedDebitId === r.id" class="alloc-panel-row">
-                <td colspan="11">
+                <td colspan="12">
                   <div class="alloc-panel">
                     <strong>Pilih lot kredit buat debit {{ fmtNum(r.debet) }} (tanggal {{ r.tanggal }}):</strong>
                     <table class="dense alloc-lot-table">
